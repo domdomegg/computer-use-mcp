@@ -15,7 +15,6 @@ if (process.platform === 'darwin') {
 }
 
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
-import type {Transport} from '@modelcontextprotocol/sdk/shared/transport.js';
 import {createServer} from './index.js';
 
 function setupSignalHandlers(cleanup: () => Promise<void>): void {
@@ -41,6 +40,6 @@ if (transport !== 'stdio') {
 	setupSignalHandlers(async () => server.close());
 
 	const stdioTransport = new StdioServerTransport();
-	await server.connect(stdioTransport as Transport);
+	await server.connect(stdioTransport);
 	console.error('Computer Use MCP server running on stdio');
 })();

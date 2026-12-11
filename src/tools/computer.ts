@@ -30,7 +30,7 @@ async function grabScreen(): Promise<ReturnType<typeof imageToJimp>> {
 		try {
 			execFileSync('screencapture', ['-x', tmpPath]);
 			const buffer = readFileSync(tmpPath);
-			return (await Jimp.read(buffer)) as unknown as ReturnType<typeof imageToJimp>;
+			return await Jimp.read(buffer);
 		} finally {
 			try {
 				unlinkSync(tmpPath);
