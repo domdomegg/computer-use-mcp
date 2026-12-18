@@ -16,6 +16,11 @@ import Jimp from 'jimp';
 import sharp from 'sharp';
 import {toKeys} from '../utils/xdotoolStringToKeys.js';
 import {jsonResult} from '../utils/response.js';
+import {
+	buildCoordinateGridSvg,
+	isCoordinateGridEnabled,
+	parseCoordinateGridStep,
+} from '../utils/coordinateGrid.js';
 
 /**
  * Grab the screen, falling back to the macOS `screencapture` CLI if nut-js fails
@@ -121,6 +126,9 @@ async function getApiToLogicalScale(): Promise<number> {
 	return 1 / apiScaleFactor;
 }
 
+const coordinateGridEnabled = isCoordinateGridEnabled(process.env.COMPUTER_USE_GRID);
+const coordinateGridStep = parseCoordinateGridStep(process.env.COMPUTER_USE_GRID_STEP);
+
 // Define the action enum values
 const ActionEnum = z.enum([
 	'key',
@@ -149,6 +157,15 @@ const actionDescription = `The action to perform. The available actions are:
 * scroll: Scroll the screen in a specified direction. Requires coordinate (moves there first) and text parameter with direction: "up", "down", "left", or "right". Optionally append ":N" to scroll N pixels (default 300), e.g. "down:500".
 * get_screenshot: Take a screenshot of the screen.`;
 
+const coordinateGridDescription = coordinateGridEnabled
+	? `
+
+Using the coordinate grid:
+* Screenshots include a cyan coordinate grid with white numeric labels on their edges, in the same image coordinate space as the coordinate parameter.
+* Labels along the top and bottom edges are x coordinates; labels along the left and right edges are y coordinates.
+* Read the nearest grid lines to the target and add the offset from them instead of guessing coordinates from the full image.`
+	: '';
+
 const toolDescription = `Use a mouse and keyboard to interact with a computer, and take screenshots.
 * This is an interface to a desktop GUI. You do not have access to a terminal or applications menu. You must click on desktop icons to start applications.
 * Always prefer using keyboard shortcuts rather than clicking, where possible.
@@ -164,7 +181,7 @@ Window focus:
 Using the crosshair:
 * Screenshots show a red crosshair at the current cursor position.
 * After clicking, check where the crosshair appears vs your target. If it missed, adjust coordinates proportionally to the distance - start with large adjustments and refine. Avoid small incremental changes when the crosshair is far from the target (distances are often further than you expect).
-* Consider display dimensions when estimating positions. E.g. if it's 90% to the bottom of the screen, the coordinates should reflect this.`;
+* Consider display dimensions when estimating positions. E.g. if it's 90% to the bottom of the screen, the coordinates should reflect this.${coordinateGridDescription}`;
 
 const coordinateSchema = z
 	.array(z.number())
@@ -411,7 +428,14 @@ export function registerComputer(server: McpServer): void {
 					const pngBuffer = await image.getBufferAsync('image/png');
 
 					// Compress PNG using sharp, to fit size limits
-					const optimizedBuffer = await sharp(pngBuffer)
+					let sharpPipeline = sharp(pngBuffer);
+					if (coordinateGridEnabled) {
+						sharpPipeline = sharpPipeline.composite([{
+							input: Buffer.from(buildCoordinateGridSvg(imageWidth, imageHeight, coordinateGridStep)),
+						}]);
+					}
+
+					const optimizedBuffer = await sharpPipeline
 						.png({quality: 80, compressionLevel: 9})
 						.toBuffer();
 
@@ -427,6 +451,7 @@ export function registerComputer(server: McpServer): void {
 									// These may differ from the actual display due to scaling for API limits
 									image_width: imageWidth,
 									image_height: imageHeight,
+									...(coordinateGridEnabled ? {grid_step: coordinateGridStep} : {}),
 								}),
 							},
 							{
