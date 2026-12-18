@@ -22,6 +22,13 @@ However, to get best results:
 - Use a small, common resolution - 720p works particularly well. On macOS, you can use [displayoverride-mac](https://github.com/domdomegg/displayoverride-mac) to do this. If you can't use a different resolution, try zooming in to active windows.
 - Install and enable the [Rango browser extension](https://chromewebstore.google.com/detail/rango/lnemjdnjjofijemhdogofbpcedhgcpmb). This enables keyboard navigation for websites, which is far more reliable than Claude trying to click coordinates. You can bump up the font size setting in Rango to make the hints more visible.
 
+## Options
+
+Set environment variables in your MCP client configuration:
+
+- `COMPUTER_USE_GRID=1` — draw a labelled coordinate grid over screenshots. This helps when the screen is downscaled for API limits (for example 1920×1080 becomes 1464×823) and small UI elements are hard to locate by eye. Labels on the top and bottom edges are x coordinates; labels on the left and right edges are y coordinates. They use the same image coordinate space as the `coordinate` argument, so the values can be passed to click actions directly.
+- `COMPUTER_USE_GRID_STEP=100` — spacing between grid lines in image pixels (default `100`, minimum `20`).
+
 ## How it works
 
 We implement a near identical computer use tool to [Anthropic's official computer use guide](https://docs.anthropic.com/en/docs/build-with-claude/computer-use), with some more nudging to prefer keyboard shortcuts.
