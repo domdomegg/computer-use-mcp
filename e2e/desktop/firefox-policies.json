@@ -1,0 +1,26 @@
+{
+	"policies": {
+		"CaptivePortal": false,
+		"DisableAppUpdate": true,
+		"DisableFirefoxStudies": true,
+		"DisableProfileImport": true,
+		"DisableTelemetry": true,
+		"DisplayBookmarksToolbar": "never",
+		"DontCheckDefaultBrowser": true,
+		"Homepage": {"URL": "http://localhost:8000/", "StartPage": "homepage"},
+		"NetworkPrediction": false,
+		"NoDefaultBookmarks": true,
+		"OfferToSaveLogins": false,
+		"OverrideFirstRunPage": "",
+		"OverridePostUpdatePage": "",
+		"SkipTermsOfUse": true,
+		"UserMessaging": {"ExtensionRecommendations": false, "FeatureRecommendations": false, "SkipOnboarding": true, "MoreFromMozilla": false},
+		"Preferences": {
+			"browser.aboutwelcome.enabled": {"Value": false, "Status": "locked"},
+			"browser.formfill.enable": {"Value": false, "Status": "locked"},
+			"browser.sessionstore.resume_from_crash": {"Value": false, "Status": "locked"},
+			"browser.shell.checkDefaultBrowser": {"Value": false, "Status": "locked"},
+			"datareporting.policy.dataSubmissionEnabled": {"Value": false, "Status": "locked"}
+		}
+	}
+}

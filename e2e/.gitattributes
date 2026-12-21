@@ -1,0 +1,2 @@
+# These files run inside the Linux container.
+desktop/** text eol=lf

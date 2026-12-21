@@ -45,6 +45,28 @@ jobs:
           name: computer-use-mcp-mcpb
           path: .github/tmp/*
 
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout ${{ github.sha }}
+        uses: actions/checkout@v4
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          registry-url: https://registry.npmjs.org/
+      - name: Install dependencies
+        run: npm ci
+      - name: Test on a Linux desktop
+        run: npm run test:e2e
+      - name: Upload screens that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screens
+          path: e2e/screens/*.actual.png
+
   deploy:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     needs: ci
