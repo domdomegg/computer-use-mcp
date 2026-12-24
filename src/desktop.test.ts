@@ -39,7 +39,7 @@ async function callTool(name: string, args: Record<string, unknown> = {}): Promi
 }
 
 async function screenshot(): Promise<Buffer> {
-	const image = (await callTool('get_screenshot')).find((block) => block.type === 'image');
+	const image = (await callTool('get_screenshot', {max_long_edge: 1920})).find((block) => block.type === 'image');
 	return Buffer.from(image!.data, 'base64');
 }
 
@@ -84,6 +84,8 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 		container = (await run('docker', ['run', '--platform', 'linux/amd64', '--rm', '--init', '--detach', '--network', 'none', '--shm-size', '256m', image])).stdout.trim();
 		await waitFor('xdotool search --onlyvisible --class pcmanfm');
 		await client.connect(new StdioClientTransport({command: 'docker', args: ['exec', '--interactive', container, 'node', '/app/dist/main.js'], env: process.env as Record<string, string>}));
+		// Coordinates refer to the last screenshot, so take one at the screen's real size
+		await screenshot();
 	}, 60_000);
 
 	afterEach(async () => {

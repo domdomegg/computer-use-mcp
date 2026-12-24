@@ -45,14 +45,15 @@ beforeEach(async () => {
 });
 
 test.each([
-	// From the examples in Claude's docs
-	[1920, 1080, {}, 1920, 1080],
-	[3840, 2160, {}, 2576, 1449],
-	[1920, 1080, {max_image_tokens: 1568}, 1456, 819],
-	[3840, 2160, {max_image_tokens: 1568}, 1456, 819],
-	[1075, 1520, {max_image_tokens: 1568}, 924, 1307],
-	// Too long, rather than too many tokens
-	[5120, 1080, {}, 2576, 543],
+	[1024, 768, {}, 1024, 768],
+	[1920, 1080, {}, 1280, 720],
+	[3840, 2160, {}, 1280, 720],
+	[1920, 1080, {max_long_edge: 2576}, 1920, 1080],
+	// The rest are from Claude's docs, or have to fit its patch limit
+	[3840, 2160, {max_long_edge: 2576}, 2576, 1449],
+	[1920, 1080, {max_long_edge: 1568}, 1456, 819],
+	[1075, 1520, {max_long_edge: 1568}, 924, 1307],
+	[5120, 1080, {max_long_edge: 2576}, 2576, 543],
 ])('a %ix%i screen with %o gives a %ix%i screenshot', async (width, height, args, imageWidth, imageHeight) => {
 	setScreen(width, height, 1);
 	expect(await callTool('get_screenshot', args)).toEqual({image_width: imageWidth, image_height: imageHeight});
@@ -60,7 +61,7 @@ test.each([
 
 test('clicks follow the size of the last screenshot', async () => {
 	setScreen(1920, 1080, 2);
-	for (const args of [{max_image_tokens: 1568}, {}, {max_image_tokens: 800}]) {
+	for (const args of [{max_long_edge: 1568}, {max_long_edge: 2576}, {}]) {
 		// eslint-disable-next-line no-await-in-loop
 		const image = await callTool('get_screenshot', args);
 		// eslint-disable-next-line no-await-in-loop

@@ -88,36 +88,36 @@ function xdotoolType(text: string): void {
 	});
 }
 
-// Claude shrinks images over its limits, then gives coordinates in the shrunk image. We can't see
-// that happen, so we shrink screenshots to fit first, report the size we sent, and scale Claude's
-// coordinates back up to logical screen coordinates.
+// Models shrink images over their limits, and may then give coordinates in the shrunk image. We can't
+// see that happen, so we shrink screenshots to fit first, report the size we sent, and scale the
+// model's coordinates back up to logical screen coordinates.
 //
-// There are two limits: image tokens (one per 28x28 pixel patch), and the long edge. For most screens
-// the tokens are what matter. Claude 4.7 and later allow more of both than older models.
+// Limits and token costs differ between models, and we don't know which one is calling. The default is
+// small enough for all the ones we checked (Claude, GPT, Gemini and Qwen), and models can ask for more.
+const defaultMaxLongEdge = 1280;
+const biggestMaxLongEdge = 2576;
+
+// Claude also limits the number of 28x28 pixel patches. Without this, a big 16:10 screenshot would be
+// within its long edge limit but still get shrunk. Models before Claude 4.7 have the smaller limits.
 // See: https://platform.claude.com/docs/en/build-with-claude/vision#evaluate-image-size
 const patchSize = 28;
-const defaultMaxImageTokens = 4784;
-const olderModelMaxImageTokens = 1568;
+const getMaxPatches = (maxLongEdge: number) => maxLongEdge <= 1568 ? 1568 : 4784;
 
 type Size = {width: number; height: number};
 
 /**
  * The size to send a screenshot at: the biggest with the same shape that fits the limits.
- * This matches how Claude does it, so that it won't shrink the image again.
- * See: https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading
  */
-function getImageSize({width, height}: Size, maxImageTokens: number): Size {
-	const maxLongEdge = maxImageTokens <= olderModelMaxImageTokens ? 1568 : 2576;
+function getImageSize({width, height}: Size, maxLongEdge: number): Size {
 	const patches = (pixels: number) => Math.ceil(pixels / patchSize);
-	const fits = (size: Size) => Math.max(patches(size.width), patches(size.height)) * patchSize <= maxLongEdge
-		&& patches(size.width) * patches(size.height) <= maxImageTokens;
+	const fits = (size: Size) => patches(size.width) * patches(size.height) <= getMaxPatches(maxLongEdge);
 	const longEdge = Math.max(width, height);
 	const withLongEdge = (pixels: number): Size => ({
 		width: Math.max(1, Math.round(width * pixels / longEdge)),
 		height: Math.max(1, Math.round(height * pixels / longEdge)),
 	});
 
-	let pixels = longEdge;
+	let pixels = Math.min(longEdge, maxLongEdge);
 	while (pixels > 1 && !fits(withLongEdge(pixels))) {
 		pixels -= 1;
 	}
@@ -140,7 +140,7 @@ async function getImageToLogicalScale(): Promise<{x: number; y: number}> {
 	if (!lastImageSize) {
 		// No screenshot yet, e.g. because the server restarted. Use the size one would have.
 		const image = await grabScreen();
-		lastImageSize = getImageSize({width: image.getWidth(), height: image.getHeight()}, defaultMaxImageTokens);
+		lastImageSize = getImageSize({width: image.getWidth(), height: image.getHeight()}, defaultMaxLongEdge);
 	}
 
 	return {
@@ -201,18 +201,18 @@ export function registerComputer(server: McpServer): void {
 		'get_screenshot',
 		{
 			title: 'Take Screenshot',
-			description: `Take a screenshot of the screen.\n\nBigger screenshots cost more tokens. Set max_image_tokens to about 1000 for most screenshots, and only go higher when you need to read small text or click something small.\n\n${generalAdvice}`,
+			description: `Take a screenshot of the screen.\n\nBy default it's shrunk to ${defaultMaxLongEdge} pixels on its long edge, which is enough for most things. If you need to read small text or click something small, take another with a bigger max_long_edge.\n\n${generalAdvice}`,
 			inputSchema: z.object({
-				max_image_tokens: z.number().int().min(100).max(defaultMaxImageTokens).default(defaultMaxImageTokens).describe(`The most tokens the screenshot can cost, at one per ${patchSize}x${patchSize} pixels. It's shrunk to fit. Models older than Claude 4.7 can't see more than ${olderModelMaxImageTokens}.`),
+				max_long_edge: z.number().int().min(256).max(biggestMaxLongEdge).default(defaultMaxLongEdge).describe('The most pixels the longer side of the screenshot can have. Bigger screenshots can cost more tokens.'),
 			}).strict(),
 			annotations: readOnly,
 		},
-		async ({max_image_tokens: maxImageTokens}) => {
+		async ({max_long_edge: maxLongEdge}) => {
 			// Capture the entire screen (may be at Retina resolution)
 			const image = await grabScreen();
 
 			// Then resize to fit within API limits
-			const size = getImageSize({width: image.getWidth(), height: image.getHeight()}, maxImageTokens);
+			const size = getImageSize({width: image.getWidth(), height: image.getHeight()}, maxLongEdge);
 			if (size.width < image.getWidth()) {
 				image.resize(size.width, size.height);
 			}
