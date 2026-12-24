@@ -23,7 +23,8 @@ import {jsonResult} from '../utils/response.js';
  */
 async function grabScreen(): Promise<ReturnType<typeof imageToJimp>> {
 	try {
-		return imageToJimp(await screen.grab());
+		// The fourth byte of a pixel isn't always alpha (X11 leaves it undefined), so ignore it.
+		return imageToJimp(await screen.grab()).opaque();
 	} catch {
 		// Fallback: use screencapture CLI (macOS only)
 		const tmpPath = join(tmpdir(), `computer-use-mcp-${Date.now()}.png`);
