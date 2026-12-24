@@ -112,24 +112,45 @@ function getSizeToApiScale(width: number, height: number): number {
 	return Math.min(longEdgeScale, pixelScale);
 }
 
-/**
- * Get the scale factor from API image coordinates to logical screen coordinates.
- * This is the inverse of the downsampling we apply to fit API limits.
- */
-async function getApiToLogicalScale(): Promise<number> {
-	const logicalWidth = await screen.width();
-	const logicalHeight = await screen.height();
-	const apiScaleFactor = getSizeToApiScale(logicalWidth, logicalHeight);
-	return 1 / apiScaleFactor;
+type Size = {width: number; height: number};
+
+/** The size a screenshot is sent at. */
+function getImageSize({width, height}: Size): Size {
+	const scale = getSizeToApiScale(width, height);
+	return {width: Math.floor(width * scale), height: Math.floor(height * scale)};
 }
 
 /**
- * Scale a coordinate from API image space to logical screen space, and check it's on the screen.
+ * The size of the last screenshot, which is what Claude's coordinates refer to.
+ *
+ * This can't be worked out from the logical screen size: a Retina screen is captured at twice that,
+ * so the screenshot can be shrunk even when the logical size is within the limits.
+ */
+let lastImageSize: Size | undefined;
+
+/**
+ * Get how many logical screen pixels one screenshot pixel covers, across and down.
+ */
+async function getImageToLogicalScale(): Promise<{x: number; y: number}> {
+	if (!lastImageSize) {
+		// No screenshot yet, e.g. because the server restarted. Use the size one would have.
+		const image = await grabScreen();
+		lastImageSize = getImageSize({width: image.getWidth(), height: image.getHeight()});
+	}
+
+	return {
+		x: await screen.width() / lastImageSize.width,
+		y: await screen.height() / lastImageSize.height,
+	};
+}
+
+/**
+ * Scale a coordinate from screenshot space to logical screen space, and check it's on the screen.
  */
 async function toLogicalCoordinate(coordinate: [number, number]): Promise<[number, number]> {
-	const scale = await getApiToLogicalScale();
-	const x = Math.round(coordinate[0] * scale);
-	const y = Math.round(coordinate[1] * scale);
+	const scale = await getImageToLogicalScale();
+	const x = Math.round(coordinate[0] * scale.x);
+	const y = Math.round(coordinate[1] * scale.y);
 
 	const [width, height] = [await screen.width(), await screen.height()];
 	if (x < 0 || x >= width || y < 0 || y >= height) {
@@ -184,13 +205,12 @@ export function registerComputer(server: McpServer): void {
 			const image = await grabScreen();
 
 			// Then resize to fit within API limits
-			const apiScaleFactor = getSizeToApiScale(image.getWidth(), image.getHeight());
-			if (apiScaleFactor < 1) {
-				image.resize(
-					Math.floor(image.getWidth() * apiScaleFactor),
-					Math.floor(image.getHeight() * apiScaleFactor),
-				);
+			const size = getImageSize({width: image.getWidth(), height: image.getHeight()});
+			if (size.width < image.getWidth()) {
+				image.resize(size.width, size.height);
 			}
+
+			lastImageSize = size;
 
 			// Get PNG buffer from Jimp
 			const pngBuffer = await image.getBufferAsync('image/png');
@@ -234,12 +254,12 @@ export function registerComputer(server: McpServer): void {
 		},
 		async () => {
 			const pos = await mouse.getPosition();
-			const scale = await getApiToLogicalScale();
+			const scale = await getImageToLogicalScale();
 			// Return coordinates in API image space (scaled down from logical)
 			// so Claude can correlate with what it sees in screenshots
 			return jsonResult({
-				x: Math.round(pos.x / scale),
-				y: Math.round(pos.y / scale),
+				x: Math.round(pos.x / scale.x),
+				y: Math.round(pos.y / scale.y),
 			});
 		},
 	);

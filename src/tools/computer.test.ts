@@ -1,0 +1,66 @@
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
+import type * as NutJs from '@nut-tree-fork/nut-js';
+import {mouse, screen} from '@nut-tree-fork/nut-js';
+import Jimp from 'jimp';
+import {
+	beforeEach, describe, expect, test, vi,
+} from 'vitest';
+
+vi.mock('@nut-tree-fork/nut-js', async (importOriginal) => ({
+	...await importOriginal<typeof NutJs>(),
+	imageToJimp: (image: Jimp) => image,
+	mouse: {config: {}, setPosition: vi.fn(), getPosition: vi.fn()},
+	screen: {width: vi.fn(), height: vi.fn(), grab: vi.fn()},
+}));
+
+let client: Client;
+
+/** Pretend to have a screen that is captured at `density` times its logical size. */
+function setScreen(width: number, height: number, density: number): void {
+	vi.mocked(screen.width).mockResolvedValue(width);
+	vi.mocked(screen.height).mockResolvedValue(height);
+	vi.mocked(screen.grab).mockImplementation(async () => new Jimp(width * density, height * density) as never);
+}
+
+async function callTool(name: string, args: Record<string, unknown> = {}): Promise<Record<string, number>> {
+	const result = await client.callTool({name, arguments: args}) as CallToolResult;
+	expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+	const [block] = result.content;
+	return JSON.parse(block!.type === 'text' ? block!.text : '') as Record<string, number>;
+}
+
+beforeEach(async () => {
+	// The server remembers the last screenshot, so start each test with a new one
+	vi.resetModules();
+	vi.clearAllMocks();
+	const {createServer} = await import('../index.js');
+	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+	client = new Client({name: 'test', version: '1.0.0'});
+	await Promise.all([createServer().connect(serverTransport), client.connect(clientTransport)]);
+});
+
+describe.each([
+	['a small screen', 1280, 720, 1],
+	['a big screen', 1920, 1080, 1],
+	['a small Retina screen', 1280, 800, 2],
+	['a big Retina screen', 1920, 1080, 2],
+])('on %s', (_, width, height, density) => {
+	beforeEach(() => {
+		setScreen(width, height, density);
+	});
+
+	test.each([true, false])('the middle of the screenshot is the middle of the screen (screenshot first: %s)', async (screenshotFirst) => {
+		const size = async () => callTool('get_screenshot');
+		let image = screenshotFirst ? await size() : undefined;
+		vi.mocked(mouse.getPosition).mockResolvedValue({x: width / 2, y: height / 2});
+		const cursor = await callTool('get_cursor_position');
+		image ??= await size();
+		expect(Math.abs(cursor.x! - (image.image_width! / 2))).toBeLessThanOrEqual(1);
+		expect(Math.abs(cursor.y! - (image.image_height! / 2))).toBeLessThanOrEqual(1);
+
+		await callTool('mouse_move', {coordinate: [image.image_width! / 2, image.image_height! / 2]});
+		expect(mouse.setPosition).toHaveBeenCalledWith({x: width / 2, y: height / 2});
+	});
+});
