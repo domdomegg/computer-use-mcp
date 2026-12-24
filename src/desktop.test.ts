@@ -10,7 +10,7 @@ import {
 	afterEach, beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 
-// Tries the server on a Linux desktop in Docker. Run it with `npm run test:e2e`.
+// Tries the server on a Linux desktop in Docker. Runs in CI, or locally with `npm run test:e2e`.
 const run = promisify(execFile);
 const image = 'computer-use-mcp-desktop';
 let container: string;
@@ -73,7 +73,7 @@ async function expectScreen(name: string): Promise<void> {
 	expect(share, `${name}.actual.png shows what the screen looked like`).toBeLessThanOrEqual(0.005);
 }
 
-describe.skipIf(!process.env.RUN_E2E_TEST)('Linux desktop', () => {
+describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {timeout: 60_000}, () => {
 	beforeAll(async () => {
 		// nut.js has no linux/arm64 build (#16), so an Apple silicon Mac needs the amd64 image too.
 		await run('docker', ['build', '--platform', 'linux/amd64', '--file', 'e2e/Dockerfile', '--tag', image, '.']);
