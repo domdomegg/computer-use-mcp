@@ -159,12 +159,7 @@ const toolDescription = `Use a mouse and keyboard to interact with a computer, a
 * Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element. Don't click boxes on their edges unless asked.
 
 Window focus:
-* On macOS, clicking on a window that is not focused (e.g. behind another application) may only bring that window to the front without triggering the actual click on the element. If your click doesn't seem to have had an effect, take a screenshot to verify and click again — the window should now be focused and the second click will register.
-
-Using the crosshair:
-* Screenshots show a red crosshair at the current cursor position.
-* After clicking, check where the crosshair appears vs your target. If it missed, adjust coordinates proportionally to the distance - start with large adjustments and refine. Avoid small incremental changes when the crosshair is far from the target (distances are often further than you expect).
-* Consider display dimensions when estimating positions. E.g. if it's 90% to the bottom of the screen, the coordinates should reflect this.`;
+* On macOS, clicking on a window that is not focused (e.g. behind another application) may only bring that window to the front without triggering the actual click on the element. If your click doesn't seem to have had an effect, take a screenshot to verify and click again — the window should now be focused and the second click will register.`;
 
 const coordinateSchema = z
 	.array(z.number())
@@ -350,9 +345,6 @@ export function registerComputer(server: McpServer): void {
 				}
 
 				case 'get_screenshot': {
-					// Get cursor position in logical coordinates
-					const cursorPos = await mouse.getPosition();
-
 					// Capture the entire screen (may be at Retina resolution)
 					const image = await grabScreen();
 
@@ -363,48 +355,6 @@ export function registerComputer(server: McpServer): void {
 							Math.floor(image.getWidth() * apiScaleFactor),
 							Math.floor(image.getHeight() * apiScaleFactor),
 						);
-					}
-
-					// Calculate cursor position in API image coordinates
-					// cursor is in logical coords, need to convert to API image coords
-					const scale = await getApiToLogicalScale();
-					const cursorInImageX = Math.floor(cursorPos.x / scale);
-					const cursorInImageY = Math.floor(cursorPos.y / scale);
-
-					// Draw a crosshair at cursor position (red color)
-					const crosshairSize = 20;
-					const crosshairColor = 0xFF0000FF; // Red with full opacity (RGBA)
-					const imageWidth = image.getWidth();
-					const imageHeight = image.getHeight();
-
-					// Draw horizontal line
-					for (let x = Math.max(0, cursorInImageX - crosshairSize); x <= Math.min(imageWidth - 1, cursorInImageX + crosshairSize); x++) {
-						if (cursorInImageY >= 0 && cursorInImageY < imageHeight) {
-							image.setPixelColor(crosshairColor, x, cursorInImageY);
-							// Make it thicker
-							if (cursorInImageY > 0) {
-								image.setPixelColor(crosshairColor, x, cursorInImageY - 1);
-							}
-
-							if (cursorInImageY < imageHeight - 1) {
-								image.setPixelColor(crosshairColor, x, cursorInImageY + 1);
-							}
-						}
-					}
-
-					// Draw vertical line
-					for (let y = Math.max(0, cursorInImageY - crosshairSize); y <= Math.min(imageHeight - 1, cursorInImageY + crosshairSize); y++) {
-						if (cursorInImageX >= 0 && cursorInImageX < imageWidth) {
-							image.setPixelColor(crosshairColor, cursorInImageX, y);
-							// Make it thicker
-							if (cursorInImageX > 0) {
-								image.setPixelColor(crosshairColor, cursorInImageX - 1, y);
-							}
-
-							if (cursorInImageX < imageWidth - 1) {
-								image.setPixelColor(crosshairColor, cursorInImageX + 1, y);
-							}
-						}
 					}
 
 					// Get PNG buffer from Jimp
@@ -425,8 +375,8 @@ export function registerComputer(server: McpServer): void {
 								text: JSON.stringify({
 									// Report the image dimensions - Claude should use coordinates within this space
 									// These may differ from the actual display due to scaling for API limits
-									image_width: imageWidth,
-									image_height: imageHeight,
+									image_width: image.getWidth(),
+									image_height: image.getHeight(),
 								}),
 							},
 							{
