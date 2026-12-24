@@ -4,6 +4,7 @@ import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
 import type * as NutJs from '@nut-tree-fork/nut-js';
 import {mouse, screen} from '@nut-tree-fork/nut-js';
 import Jimp from 'jimp';
+import sharp from 'sharp';
 import {
 	beforeEach, describe, expect, test, vi,
 } from 'vitest';
@@ -75,12 +76,9 @@ describe('zoom', () => {
 	const zoom = async (region: number[]) => {
 		const result = await client.callTool({name: 'zoom', arguments: {region}}) as CallToolResult;
 		const block = result.content.find((block) => block.type === 'image');
-		const picture = await Jimp.read(Buffer.from(block!.data, 'base64'));
-		return {
-			width: picture.getWidth(),
-			height: picture.getHeight(),
-			colour: Jimp.intToRGBA(picture.getPixelColor(Math.floor(picture.getWidth() / 2), Math.floor(picture.getHeight() / 2))),
-		};
+		const {data, info: {width, height, channels}} = await sharp(Buffer.from(block!.data, 'base64')).raw().toBuffer({resolveWithObject: true});
+		const middle = ((Math.floor(height / 2) * width) + Math.floor(width / 2)) * channels;
+		return {width, height, colour: [...data.subarray(middle, middle + 3)]};
 	};
 
 	beforeEach(() => {
@@ -94,7 +92,7 @@ describe('zoom', () => {
 		const {image_width: width} = await callTool('get_screenshot', {max_long_edge: maxLongEdge});
 		const [x, y] = [1650, 870].map((position) => position * width! / 1920) as [number, number];
 		const picture = await zoom([x - 16, y - 9, x + 16, y + 9]);
-		expect(picture.colour).toMatchObject({r: 255, g: 0, b: 0});
+		expect(picture.colour).toEqual([255, 0, 0]);
 		// It fills the size of the screenshot
 		expect(picture.width).toBeGreaterThan(width! * 0.95);
 		expect(picture.width).toBeLessThanOrEqual(width!);
