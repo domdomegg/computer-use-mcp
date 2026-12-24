@@ -1,4 +1,5 @@
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
 import {z} from 'zod';
 import {
 	mouse,
@@ -133,19 +134,24 @@ function getImageSize({width, height}: Size, maxLongEdge: number): Size {
  */
 let lastImageSize: Size | undefined;
 
-/**
- * Get how many logical screen pixels one screenshot pixel covers, across and down.
- */
-async function getImageToLogicalScale(): Promise<{x: number; y: number}> {
+async function getLastImageSize(): Promise<Size> {
 	if (!lastImageSize) {
 		// No screenshot yet, e.g. because the server restarted. Use the size one would have.
 		const image = await grabScreen();
 		lastImageSize = getImageSize({width: image.getWidth(), height: image.getHeight()}, defaultMaxLongEdge);
 	}
 
+	return lastImageSize;
+}
+
+/**
+ * Get how many logical screen pixels one screenshot pixel covers, across and down.
+ */
+async function getImageToLogicalScale(): Promise<{x: number; y: number}> {
+	const {width, height} = await getLastImageSize();
 	return {
-		x: await screen.width() / lastImageSize.width,
-		y: await screen.height() / lastImageSize.height,
+		x: await screen.width() / width,
+		y: await screen.height() / height,
 	};
 }
 
@@ -196,12 +202,27 @@ async function moveTo(coordinate: number[]): Promise<void> {
 const readOnly = {readOnlyHint: true};
 const notReadOnly = {readOnlyHint: false};
 
+/** Return an image, with some details about it. */
+async function imageResult(image: Jimp, details: Record<string, unknown>): Promise<CallToolResult> {
+	// Compress PNG using sharp, to fit size limits
+	const png = await sharp(await image.getBufferAsync('image/png'))
+		.png({quality: 80, compressionLevel: 9})
+		.toBuffer();
+
+	return {
+		content: [
+			{type: 'text', text: JSON.stringify(details)},
+			{type: 'image', data: png.toString('base64'), mimeType: 'image/png'},
+		],
+	};
+}
+
 export function registerComputer(server: McpServer): void {
 	server.registerTool(
 		'get_screenshot',
 		{
 			title: 'Take Screenshot',
-			description: `Take a screenshot of the screen.\n\nBy default it's shrunk to ${defaultMaxLongEdge} pixels on its long edge, which is enough for most things. If you need to read small text or click something small, take another with a bigger max_long_edge.\n\n${generalAdvice}`,
+			description: `Take a screenshot of the screen.\n\nBy default it's shrunk to ${defaultMaxLongEdge} pixels on its long edge, which is enough for most things. To read small text or click something small, use zoom to look closer. If there's a lot of small text, take another with a bigger max_long_edge.\n\n${generalAdvice}`,
 			inputSchema: z.object({
 				max_long_edge: z.number().int().min(256).max(biggestMaxLongEdge).default(defaultMaxLongEdge).describe('The most pixels the longer side of the screenshot can have. Bigger screenshots can cost more tokens.'),
 			}).strict(),
@@ -219,35 +240,38 @@ export function registerComputer(server: McpServer): void {
 
 			lastImageSize = size;
 
-			// Get PNG buffer from Jimp
-			const pngBuffer = await image.getBufferAsync('image/png');
+			// Report the image dimensions - Claude should use coordinates within this space
+			// These may differ from the actual display due to scaling for API limits
+			return imageResult(image, {image_width: size.width, image_height: size.height});
+		},
+	);
 
-			// Compress PNG using sharp, to fit size limits
-			const optimizedBuffer = await sharp(pngBuffer)
-				.png({quality: 80, compressionLevel: 9})
-				.toBuffer();
+	server.registerTool(
+		'zoom',
+		{
+			title: 'Zoom',
+			description: 'Look closely at part of the screen, e.g. to read small text. This only returns a picture: nothing on the screen changes, and coordinates for other tools still refer to the last get_screenshot, not the zoomed picture.',
+			inputSchema: z.object({
+				region: z.array(z.number().nonnegative()).length(4).describe('[x0, y0, x1, y1]: The top-left and bottom-right corners of the area to look at, in pixels of the last get_screenshot'),
+			}).strict(),
+			annotations: readOnly,
+		},
+		async ({region}) => {
+			const [x0, y0, x1, y1] = region as [number, number, number, number];
+			const image = await grabScreen();
+			const frame = await getLastImageSize();
+			if (x0 >= x1 || y0 >= y1 || x1 > frame.width || y1 > frame.height) {
+				throw new Error(`Region [${region.join(', ')}] must have x0 < x1 and y0 < y1, and be within the ${frame.width}x${frame.height} screenshot`);
+			}
 
-			// Convert optimized buffer to base64
-			const base64Data = optimizedBuffer.toString('base64');
+			// Crop the full-resolution capture, then fit it in the size of a screenshot so it's within the same limits
+			const scale = {x: image.getWidth() / frame.width, y: image.getHeight() / frame.height};
+			const left = Math.floor(x0 * scale.x);
+			const top = Math.floor(y0 * scale.y);
+			image.crop(left, top, Math.ceil(x1 * scale.x) - left, Math.ceil(y1 * scale.y) - top);
+			image.scaleToFit(frame.width, frame.height);
 
-			return {
-				content: [
-					{
-						type: 'text',
-						text: JSON.stringify({
-							// Report the image dimensions - Claude should use coordinates within this space
-							// These may differ from the actual display due to scaling for API limits
-							image_width: image.getWidth(),
-							image_height: image.getHeight(),
-						}),
-					},
-					{
-						type: 'image',
-						data: base64Data,
-						mimeType: 'image/png',
-					},
-				],
-			};
+			return imageResult(image, {zoomed_region: region, note: 'Coordinates for other tools still refer to the last get_screenshot, not this picture.'});
 		},
 	);
 

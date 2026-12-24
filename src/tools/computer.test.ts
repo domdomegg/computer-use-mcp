@@ -4,6 +4,7 @@ import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
 import type * as NutJs from '@nut-tree-fork/nut-js';
 import {mouse, screen} from '@nut-tree-fork/nut-js';
 import Jimp from 'jimp';
+import sharp from 'sharp';
 import {
 	beforeEach, describe, expect, test, vi,
 } from 'vitest';
@@ -68,6 +69,53 @@ test('clicks follow the size of the last screenshot', async () => {
 		await callTool('mouse_move', {coordinate: [image.image_width! / 4, image.image_height! / 4]});
 		expect(mouse.setPosition).toHaveBeenLastCalledWith({x: 480, y: 270});
 	}
+});
+
+describe('zoom', () => {
+	/** Zoom, and return the picture's size and the colour in its middle. */
+	const zoom = async (region: number[]) => {
+		const result = await client.callTool({name: 'zoom', arguments: {region}}) as CallToolResult;
+		const block = result.content.find((block) => block.type === 'image');
+		const {data, info: {width, height, channels}} = await sharp(Buffer.from(block!.data, 'base64')).raw().toBuffer({resolveWithObject: true});
+		const middle = ((Math.floor(height / 2) * width) + Math.floor(width / 2)) * channels;
+		return {width, height, colour: [...data.subarray(middle, middle + 3)]};
+	};
+
+	beforeEach(() => {
+		// A black Retina screen with a red square around (1650, 870)
+		setScreen(1920, 1080, 2);
+		vi.mocked(screen.grab).mockImplementation(async () => new Jimp(3840, 2160, 0x000000FF)
+			.composite(new Jimp(20, 20, 0xFF0000FF), 3290, 1730) as never);
+	});
+
+	test.each([1280, 2576])('shows the right part of the screen, after a screenshot of %i pixels', async (maxLongEdge) => {
+		const {image_width: width} = await callTool('get_screenshot', {max_long_edge: maxLongEdge});
+		const [x, y] = [1650, 870].map((position) => position * width! / 1920) as [number, number];
+		const picture = await zoom([x - 16, y - 9, x + 16, y + 9]);
+		expect(picture.colour).toEqual([255, 0, 0]);
+		// It fills the size of the screenshot
+		expect(picture.width).toBeGreaterThan(width! * 0.95);
+		expect(picture.width).toBeLessThanOrEqual(width!);
+	});
+
+	test('keeps the shape of the region', async () => {
+		await callTool('get_screenshot');
+		const {width, height} = await zoom([100, 100, 200, 500]);
+		expect(height).toBe(720);
+		expect(width).toBe(180);
+	});
+
+	test('doesn\'t change where clicks go', async () => {
+		await callTool('get_screenshot');
+		await zoom([0, 0, 100, 100]);
+		await callTool('mouse_move', {coordinate: [640, 360]});
+		expect(mouse.setPosition).toHaveBeenLastCalledWith({x: 960, y: 540});
+	});
+
+	test.each([[[200, 100, 100, 200]], [[100, 100, 100, 200]], [[0, 0, 1281, 720]]])('rejects %o', async (region) => {
+		await callTool('get_screenshot');
+		expect((await client.callTool({name: 'zoom', arguments: {region}})).isError).toBe(true);
+	});
 });
 
 describe.each([
