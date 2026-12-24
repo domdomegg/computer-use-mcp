@@ -41,6 +41,31 @@ beforeEach(async () => {
 	await Promise.all([createServer().connect(serverTransport), client.connect(clientTransport)]);
 });
 
+test.each([
+	// From the examples in Claude's docs
+	[1920, 1080, {}, 1920, 1080],
+	[3840, 2160, {}, 2576, 1449],
+	[1920, 1080, {max_image_tokens: 1568}, 1456, 819],
+	[3840, 2160, {max_image_tokens: 1568}, 1456, 819],
+	[1075, 1520, {max_image_tokens: 1568}, 924, 1307],
+	// Too long, rather than too many tokens
+	[5120, 1080, {}, 2576, 543],
+])('a %ix%i screen with %o gives a %ix%i screenshot', async (width, height, args, imageWidth, imageHeight) => {
+	setScreen(width, height, 1);
+	expect(await callTool('get_screenshot', args)).toEqual({image_width: imageWidth, image_height: imageHeight});
+});
+
+test('clicks follow the size of the last screenshot', async () => {
+	setScreen(1920, 1080, 2);
+	for (const args of [{max_image_tokens: 1568}, {}, {max_image_tokens: 800}]) {
+		// eslint-disable-next-line no-await-in-loop
+		const image = await callTool('get_screenshot', args);
+		// eslint-disable-next-line no-await-in-loop
+		await callTool('mouse_move', {coordinate: [image.image_width! / 4, image.image_height! / 4]});
+		expect(mouse.setPosition).toHaveBeenLastCalledWith({x: 480, y: 270});
+	}
+});
+
 describe.each([
 	['a small screen', 1280, 720, 1],
 	['a big screen', 1920, 1080, 1],

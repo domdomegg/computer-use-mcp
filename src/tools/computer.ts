@@ -88,36 +88,41 @@ function xdotoolType(text: string): void {
 	});
 }
 
-// The Claude API automatically downsamples images larger than ~1.15MP or 1568px on the long edge.
-// We already downsampled screenshots to fit these limits and reported the original screen
-// dimensions via display_width_px/display_height_px, but Claude wasn't correctly using those
-// reported dimensions - it was using coordinates from the downsampled image space directly.
-// As a workaround, we now report the actual image dimensions and scale Claude's coordinates
-// back up to logical screen coordinates.
-// See: https://docs.anthropic.com/en/docs/build-with-claude/vision#evaluate-image-size
-const maxLongEdge = 1568;
-const maxPixels = 1.15 * 1024 * 1024; // 1.15 megapixels
-
-/**
- * Calculate the scale factor to downsample an image to fit API limits.
- * Returns a value <= 1 representing how much to shrink the image.
- */
-function getSizeToApiScale(width: number, height: number): number {
-	const longEdge = Math.max(width, height);
-	const totalPixels = width * height;
-
-	const longEdgeScale = longEdge > maxLongEdge ? maxLongEdge / longEdge : 1;
-	const pixelScale = totalPixels > maxPixels ? Math.sqrt(maxPixels / totalPixels) : 1;
-
-	return Math.min(longEdgeScale, pixelScale);
-}
+// Claude shrinks images over its limits, then gives coordinates in the shrunk image. We can't see
+// that happen, so we shrink screenshots to fit first, report the size we sent, and scale Claude's
+// coordinates back up to logical screen coordinates.
+//
+// There are two limits: image tokens (one per 28x28 pixel patch), and the long edge. For most screens
+// the tokens are what matter. Claude 4.7 and later allow more of both than older models.
+// See: https://platform.claude.com/docs/en/build-with-claude/vision#evaluate-image-size
+const patchSize = 28;
+const defaultMaxImageTokens = 4784;
+const olderModelMaxImageTokens = 1568;
 
 type Size = {width: number; height: number};
 
-/** The size a screenshot is sent at. */
-function getImageSize({width, height}: Size): Size {
-	const scale = getSizeToApiScale(width, height);
-	return {width: Math.floor(width * scale), height: Math.floor(height * scale)};
+/**
+ * The size to send a screenshot at: the biggest with the same shape that fits the limits.
+ * This matches how Claude does it, so that it won't shrink the image again.
+ * See: https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading
+ */
+function getImageSize({width, height}: Size, maxImageTokens: number): Size {
+	const maxLongEdge = maxImageTokens <= olderModelMaxImageTokens ? 1568 : 2576;
+	const patches = (pixels: number) => Math.ceil(pixels / patchSize);
+	const fits = (size: Size) => Math.max(patches(size.width), patches(size.height)) * patchSize <= maxLongEdge
+		&& patches(size.width) * patches(size.height) <= maxImageTokens;
+	const longEdge = Math.max(width, height);
+	const withLongEdge = (pixels: number): Size => ({
+		width: Math.max(1, Math.round(width * pixels / longEdge)),
+		height: Math.max(1, Math.round(height * pixels / longEdge)),
+	});
+
+	let pixels = longEdge;
+	while (pixels > 1 && !fits(withLongEdge(pixels))) {
+		pixels -= 1;
+	}
+
+	return withLongEdge(pixels);
 }
 
 /**
@@ -135,7 +140,7 @@ async function getImageToLogicalScale(): Promise<{x: number; y: number}> {
 	if (!lastImageSize) {
 		// No screenshot yet, e.g. because the server restarted. Use the size one would have.
 		const image = await grabScreen();
-		lastImageSize = getImageSize({width: image.getWidth(), height: image.getHeight()});
+		lastImageSize = getImageSize({width: image.getWidth(), height: image.getHeight()}, defaultMaxImageTokens);
 	}
 
 	return {
@@ -196,16 +201,18 @@ export function registerComputer(server: McpServer): void {
 		'get_screenshot',
 		{
 			title: 'Take Screenshot',
-			description: `Take a screenshot of the screen.\n\n${generalAdvice}`,
-			inputSchema: z.object({}).strict(),
+			description: `Take a screenshot of the screen.\n\nIf you are Claude Haiku 4.5, Sonnet 4.6, Opus 4.6 or older, always set max_image_tokens to ${olderModelMaxImageTokens}. Otherwise you'll see a shrunk screenshot, and your clicks will land in the wrong place.\n\n${generalAdvice}`,
+			inputSchema: z.object({
+				max_image_tokens: z.number().int().min(100).max(defaultMaxImageTokens).default(defaultMaxImageTokens).describe(`The screenshot is shrunk to cost at most this many tokens (one per ${patchSize}x${patchSize} pixels). Claude Haiku 4.5, Sonnet 4.6, Opus 4.6 and older must set this to ${olderModelMaxImageTokens}. Newer models can lower it to save tokens, but small text gets harder to read.`),
+			}).strict(),
 			annotations: readOnly,
 		},
-		async () => {
+		async ({max_image_tokens: maxImageTokens}) => {
 			// Capture the entire screen (may be at Retina resolution)
 			const image = await grabScreen();
 
 			// Then resize to fit within API limits
-			const size = getImageSize({width: image.getWidth(), height: image.getHeight()});
+			const size = getImageSize({width: image.getWidth(), height: image.getHeight()}, maxImageTokens);
 			if (size.width < image.getWidth()) {
 				image.resize(size.width, size.height);
 			}

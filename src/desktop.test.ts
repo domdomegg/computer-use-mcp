@@ -118,7 +118,7 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 
 	describe('actions', () => {
 		test('mouse_move puts the cursor where it was told', async () => {
-			for (const coordinate of [[0, 0], [732, 411], [1463, 822]] as [number, number][]) {
+			for (const coordinate of [[0, 0], [960, 540], [1919, 1079]] as [number, number][]) {
 				// eslint-disable-next-line no-await-in-loop
 				await callTool('mouse_move', {coordinate});
 				// eslint-disable-next-line no-await-in-loop
@@ -139,7 +139,7 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 		});
 
 		test('double_click opens a desktop icon', async () => {
-			await callTool('double_click', {coordinate: [46, 40]});
+			await callTool('double_click', {coordinate: [60, 52]});
 			await waitFor('xdotool search --onlyvisible --class galculator');
 		});
 
@@ -147,7 +147,7 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			await open('xterm -geometry 80x24+400+300', '--class xterm');
 			const position = async () => sh('xdotool search --onlyvisible --class xterm getwindowgeometry | grep Position');
 			const before = await position();
-			await callTool('left_click_drag', {start_coordinate: [420, 233], coordinate: [620, 333]});
+			await callTool('left_click_drag', {start_coordinate: [551, 306], coordinate: [813, 437]});
 			expect(await position()).not.toBe(before);
 		});
 
@@ -156,14 +156,14 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			await open('pcmanfm /tmp/files', '--name ^files$');
 			await sh('xdotool search --onlyvisible --name ^files$ windowmove 100 100 windowsize 900 600');
 			await sleep(1000);
-			await callTool('left_click_drag', {start_coordinate: [321, 172], coordinate: [237, 172]});
+			await callTool('left_click_drag', {start_coordinate: [421, 226], coordinate: [311, 226]});
 			await waitFor('test -e /tmp/files/Folder/note.txt');
 		});
 
 		test('scroll goes the right way, about as far as it was told', async () => {
 			await open('firefox-esr file:///page.html', '--name ^0,0');
 			const scroll = async (direction: string, amount: number) => {
-				await callTool('scroll', {coordinate: [732, 500], direction, amount});
+				await callTool('scroll', {coordinate: [960, 656], direction, amount});
 				await sleep(1000);
 				return (await sh('xdotool search --onlyvisible --name "Mozilla Firefox" getwindowname')).split(' ')[0]!.split(',').map(Number) as [number, number];
 			};
