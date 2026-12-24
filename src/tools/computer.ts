@@ -201,9 +201,9 @@ export function registerComputer(server: McpServer): void {
 		'get_screenshot',
 		{
 			title: 'Take Screenshot',
-			description: `Take a screenshot of the screen.\n\nIf you are Claude Haiku 4.5, Sonnet 4.6, Opus 4.6 or older, always set max_image_tokens to ${olderModelMaxImageTokens}. Otherwise you'll see a shrunk screenshot, and your clicks will land in the wrong place.\n\n${generalAdvice}`,
+			description: `Take a screenshot of the screen.\n\nBigger screenshots cost more tokens. Set max_image_tokens to about 1000 for most screenshots, and only go higher when you need to read small text or click something small.\n\n${generalAdvice}`,
 			inputSchema: z.object({
-				max_image_tokens: z.number().int().min(100).max(defaultMaxImageTokens).default(defaultMaxImageTokens).describe(`The screenshot is shrunk to cost at most this many tokens (one per ${patchSize}x${patchSize} pixels). Claude Haiku 4.5, Sonnet 4.6, Opus 4.6 and older must set this to ${olderModelMaxImageTokens}. Newer models can lower it to save tokens, but small text gets harder to read.`),
+				max_image_tokens: z.number().int().min(100).max(defaultMaxImageTokens).default(defaultMaxImageTokens).describe(`The most tokens the screenshot can cost, at one per ${patchSize}x${patchSize} pixels. It's shrunk to fit. Models older than Claude 4.7 can't see more than ${olderModelMaxImageTokens}.`),
 			}).strict(),
 			annotations: readOnly,
 		},
