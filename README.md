@@ -24,7 +24,7 @@ However, to get best results:
 
 ## How it works
 
-We implement a near identical computer use tool to [Anthropic's official computer use guide](https://docs.anthropic.com/en/docs/build-with-claude/computer-use).
+We implement near identical actions to [Anthropic's official computer use guide](https://docs.anthropic.com/en/docs/build-with-claude/computer-use), with one tool per action.
 
 This talks to your computer using [nut.js](https://github.com/nut-tree/nut.js)
 
