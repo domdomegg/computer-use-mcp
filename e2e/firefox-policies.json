@@ -1,0 +1,10 @@
+{
+	"policies": {
+		"DisableAppUpdate": true,
+		"DisableTelemetry": true,
+		"DisplayBookmarksToolbar": "never",
+		"DontCheckDefaultBrowser": true,
+		"OverrideFirstRunPage": "",
+		"SkipTermsOfUse": true
+	}
+}

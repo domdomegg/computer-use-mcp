@@ -118,3 +118,6 @@ dist
 build/
 dist/
 computer-use-mcp.dxt
+
+# screenshots from failed e2e tests
+*.actual.png
