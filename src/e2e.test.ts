@@ -188,15 +188,26 @@ describe.each([
 			});
 
 			expect(result.tools.map((t) => t.name)).toEqual([
-				'computer',
+				'get_screenshot',
+				'get_cursor_position',
+				'key',
+				'type',
+				'mouse_move',
+				'left_click',
+				'right_click',
+				'middle_click',
+				'double_click',
+				'left_click_drag',
+				'scroll',
 			]);
-			expect(result.tools[0]).toMatchObject({
-				name: 'computer',
-				description: expect.any(String),
-				inputSchema: expect.objectContaining({
-					type: 'object',
-				}),
-			});
+			for (const tool of result.tools) {
+				expect(tool).toMatchObject({
+					description: expect.any(String),
+					inputSchema: expect.objectContaining({
+						type: 'object',
+					}),
+				});
+			}
 		}, 30_000);
 	});
 });

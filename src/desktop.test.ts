@@ -32,14 +32,14 @@ async function open(command: string, search: string): Promise<void> {
 	await sleep(1000);
 }
 
-async function computer(action: string, args: {coordinate?: [number, number]; start_coordinate?: [number, number]; text?: string} = {}): Promise<CallToolResult['content']> {
-	const result = await client.callTool({name: 'computer', arguments: {action, ...args}}) as CallToolResult;
+async function callTool(name: string, args: Record<string, unknown> = {}): Promise<CallToolResult['content']> {
+	const result = await client.callTool({name, arguments: args}) as CallToolResult;
 	expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
 	return result.content;
 }
 
 async function screenshot(): Promise<Buffer> {
-	const image = (await computer('get_screenshot')).find((block) => block.type === 'image');
+	const image = (await callTool('get_screenshot')).find((block) => block.type === 'image');
 	return Buffer.from(image!.data, 'base64');
 }
 
@@ -120,9 +120,9 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 		test('mouse_move puts the cursor where it was told', async () => {
 			for (const coordinate of [[0, 0], [732, 411], [1463, 822]] as [number, number][]) {
 				// eslint-disable-next-line no-await-in-loop
-				await computer('mouse_move', {coordinate});
+				await callTool('mouse_move', {coordinate});
 				// eslint-disable-next-line no-await-in-loop
-				const [position] = await computer('get_cursor_position');
+				const [position] = await callTool('get_cursor_position');
 				const {x, y} = JSON.parse(position!.type === 'text' ? position!.text : '') as {x: number; y: number};
 				expect([x, y]).toEqual(coordinate);
 			}
@@ -131,15 +131,15 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 		test('type and key land in the terminal', async () => {
 			await open('xterm -geometry 80x24+400+300', '--class xterm');
 			const text = 'echo "Tabs; colons: & CAPS" > /tmp/typed';
-			await computer('type', {text});
+			await callTool('type', {text});
 			await expectScreen('typed');
-			await computer('key', {text: 'Return'});
+			await callTool('key', {text: 'Return'});
 			await waitFor('test -s /tmp/typed');
 			expect(await sh('cat /tmp/typed')).toBe('Tabs; colons: & CAPS');
 		});
 
 		test('double_click opens a desktop icon', async () => {
-			await computer('double_click', {coordinate: [46, 40]});
+			await callTool('double_click', {coordinate: [46, 40]});
 			await waitFor('xdotool search --onlyvisible --class galculator');
 		});
 
@@ -147,7 +147,7 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			await open('xterm -geometry 80x24+400+300', '--class xterm');
 			const position = async () => sh('xdotool search --onlyvisible --class xterm getwindowgeometry | grep Position');
 			const before = await position();
-			await computer('left_click_drag', {start_coordinate: [420, 233], coordinate: [620, 333]});
+			await callTool('left_click_drag', {start_coordinate: [420, 233], coordinate: [620, 333]});
 			expect(await position()).not.toBe(before);
 		});
 
@@ -156,25 +156,25 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			await open('pcmanfm /tmp/files', '--name ^files$');
 			await sh('xdotool search --onlyvisible --name ^files$ windowmove 100 100 windowsize 900 600');
 			await sleep(1000);
-			await computer('left_click_drag', {start_coordinate: [321, 172], coordinate: [237, 172]});
+			await callTool('left_click_drag', {start_coordinate: [321, 172], coordinate: [237, 172]});
 			await waitFor('test -e /tmp/files/Folder/note.txt');
 		});
 
 		test('scroll goes the right way, about as far as it was told', async () => {
 			await open('firefox-esr file:///page.html', '--name ^0,0');
-			const scroll = async (text: string) => {
-				await computer('scroll', {coordinate: [732, 500], text});
+			const scroll = async (direction: string, amount: number) => {
+				await callTool('scroll', {coordinate: [732, 500], direction, amount});
 				await sleep(1000);
 				return (await sh('xdotool search --onlyvisible --name "Mozilla Firefox" getwindowname')).split(' ')[0]!.split(',').map(Number) as [number, number];
 			};
 
-			const [, down] = await scroll('down:600');
+			const [, down] = await scroll('down', 600);
 			expect(down).toBeGreaterThan(300);
 			expect(down).toBeLessThan(1200);
-			expect((await scroll('up:300'))[1]).toBeLessThan(down);
-			const [right] = await scroll('right:600');
+			expect((await scroll('up', 300))[1]).toBeLessThan(down);
+			const [right] = await scroll('right', 600);
 			expect(right).toBeGreaterThan(0);
-			expect((await scroll('left:300'))[0]).toBeLessThan(right);
+			expect((await scroll('left', 300))[0]).toBeLessThan(right);
 		});
 	});
 });

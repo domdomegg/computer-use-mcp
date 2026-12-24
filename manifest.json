@@ -23,8 +23,48 @@
   },
   "tools": [
     {
-      "name": "computer",
-      "description": "Use a computer to complete tasks. This tool can take screenshots, click, type, scroll, and more."
+      "name": "get_screenshot",
+      "description": "Take a screenshot of the screen."
+    },
+    {
+      "name": "get_cursor_position",
+      "description": "Get the position of the cursor."
+    },
+    {
+      "name": "key",
+      "description": "Press a key or key-combination."
+    },
+    {
+      "name": "type",
+      "description": "Type text."
+    },
+    {
+      "name": "mouse_move",
+      "description": "Move the cursor."
+    },
+    {
+      "name": "left_click",
+      "description": "Click the left mouse button."
+    },
+    {
+      "name": "right_click",
+      "description": "Click the right mouse button."
+    },
+    {
+      "name": "middle_click",
+      "description": "Click the middle mouse button."
+    },
+    {
+      "name": "double_click",
+      "description": "Double-click the left mouse button."
+    },
+    {
+      "name": "left_click_drag",
+      "description": "Click and drag from one point to another."
+    },
+    {
+      "name": "scroll",
+      "description": "Scroll the screen."
     }
   ],
   "compatibility": {

@@ -139,35 +139,8 @@ async function toLogicalCoordinate(coordinate: [number, number]): Promise<[numbe
 	return [x, y];
 }
 
-// Define the action enum values
-const ActionEnum = z.enum([
-	'key',
-	'type',
-	'mouse_move',
-	'left_click',
-	'left_click_drag',
-	'right_click',
-	'middle_click',
-	'double_click',
-	'scroll',
-	'get_screenshot',
-	'get_cursor_position',
-]);
-
-const actionDescription = `The action to perform. The available actions are:
-* key: Press a key or key-combination on the keyboard.
-* type: Type a string of text on the keyboard.
-* get_cursor_position: Get the current (x, y) pixel coordinate of the cursor on the screen.
-* mouse_move: Move the cursor to a specified (x, y) pixel coordinate on the screen.
-* left_click: Click the left mouse button. If coordinate is provided, moves to that position first.
-* left_click_drag: Click and drag the cursor from start_coordinate to coordinate. Both are required.
-* right_click: Click the right mouse button. If coordinate is provided, moves to that position first.
-* middle_click: Click the middle mouse button. If coordinate is provided, moves to that position first.
-* double_click: Double-click the left mouse button. If coordinate is provided, moves to that position first.
-* scroll: Scroll the screen in a specified direction. Requires coordinate (moves there first) and text parameter with direction: "up", "down", "left", or "right". Optionally append ":N" to scroll N pixels (default 300), e.g. "down:500".
-* get_screenshot: Take a screenshot of the screen.`;
-
-const toolDescription = `Use a mouse and keyboard to interact with a computer, and take screenshots.
+// Clients show Claude tool descriptions, but not always server instructions. So this goes on get_screenshot, which every task needs.
+const generalAdvice = `Use a mouse and keyboard to interact with a computer, and take screenshots.
 * This is an interface to a desktop GUI. You do not have access to a terminal or applications menu. You must click on desktop icons to start applications.
 * If you see boxes with two letters in them, typing these letters will click that element. Use this instead of other shortcuts or clicking, where possible.
 * Screenshots are taken immediately, and don't wait for your last action to finish. After an action that can take time, like opening an app, loading a page or submitting a form, wait a second or two before taking a screenshot if you're able to. If the screen still looks unchanged or half-loaded, take another screenshot.
@@ -184,223 +157,237 @@ const coordinateSchema = z
 	.length(2)
 	.describe('(x, y): The x (pixels from the left edge) and y (pixels from the top edge) coordinates');
 
+const clickInput = z.object({
+	coordinate: coordinateSchema.optional().describe('(x, y): Where to click. Defaults to the current cursor position'),
+}).strict();
+
+// The schema makes sure there are two numbers, but its type is number[]
+async function moveTo(coordinate: number[]): Promise<void> {
+	const [x, y] = await toLogicalCoordinate(coordinate as [number, number]);
+	await mouse.setPosition(new Point(x, y));
+}
+
+const readOnly = {readOnlyHint: true};
+const notReadOnly = {readOnlyHint: false};
+
 export function registerComputer(server: McpServer): void {
 	server.registerTool(
-		'computer',
+		'get_screenshot',
 		{
-			title: 'Computer Control',
-			description: toolDescription,
-			inputSchema: z.object({
-				action: ActionEnum.describe(actionDescription),
-				coordinate: coordinateSchema.optional(),
-				start_coordinate: coordinateSchema.optional().describe('(x, y): Where to start the drag. Only used by left_click_drag'),
-				text: z.string().optional().describe('Text to type or key command to execute'),
-			}).strict(),
-			// Note: No outputSchema because this tool returns varying content types including images
-			annotations: {
-				readOnlyHint: false,
-			},
+			title: 'Take Screenshot',
+			description: `Take a screenshot of the screen.\n\n${generalAdvice}`,
+			inputSchema: z.object({}).strict(),
+			annotations: readOnly,
 		},
-		async (args) => {
-			const {action, coordinate, start_coordinate: startCoordinate, text} = args as {action: z.infer<typeof ActionEnum>; coordinate?: [number, number]; start_coordinate?: [number, number]; text?: string};
+		async () => {
+			// Capture the entire screen (may be at Retina resolution)
+			const image = await grabScreen();
 
-			const scaledCoordinate = coordinate && await toLogicalCoordinate(coordinate);
-
-			// Implement system actions using nut-js
-			switch (action) {
-				case 'key': {
-					if (!text) {
-						throw new Error('Text required for key');
-					}
-
-					const keys = toKeys(text);
-					await keyboard.pressKey(...keys);
-					await keyboard.releaseKey(...keys);
-
-					return jsonResult({ok: true});
-				}
-
-				case 'type': {
-					if (!text) {
-						throw new Error('Text required for type');
-					}
-
-					if (process.platform === 'linux' && hasXdotool()) {
-						xdotoolType(text);
-					} else {
-						await keyboard.type(text);
-					}
-
-					return jsonResult({ok: true});
-				}
-
-				case 'get_cursor_position': {
-					const pos = await mouse.getPosition();
-					const scale = await getApiToLogicalScale();
-					// Return coordinates in API image space (scaled down from logical)
-					// so Claude can correlate with what it sees in screenshots
-					return jsonResult({
-						x: Math.round(pos.x / scale),
-						y: Math.round(pos.y / scale),
-					});
-				}
-
-				case 'mouse_move': {
-					if (!scaledCoordinate) {
-						throw new Error('Coordinate required for mouse_move');
-					}
-
-					await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
-					return jsonResult({ok: true});
-				}
-
-				case 'left_click': {
-					if (scaledCoordinate) {
-						await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
-					}
-
-					await mouse.leftClick();
-					return jsonResult({ok: true});
-				}
-
-				case 'left_click_drag': {
-					if (!scaledCoordinate) {
-						throw new Error('Coordinate required for left_click_drag');
-					}
-
-					if (!startCoordinate) {
-						throw new Error('Start coordinate required for left_click_drag');
-					}
-
-					const start = await toLogicalCoordinate(startCoordinate);
-					await mouse.setPosition(new Point(start[0], start[1]));
-
-					// Move there in small steps. If the cursor jumps, some apps don't see a drag.
-					await mouse.drag(straightTo(new Point(scaledCoordinate[0], scaledCoordinate[1])));
-					return jsonResult({ok: true});
-				}
-
-				case 'right_click': {
-					if (scaledCoordinate) {
-						await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
-					}
-
-					await mouse.rightClick();
-					return jsonResult({ok: true});
-				}
-
-				case 'middle_click': {
-					if (scaledCoordinate) {
-						await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
-					}
-
-					await mouse.click(Button.MIDDLE);
-					return jsonResult({ok: true});
-				}
-
-				case 'double_click': {
-					if (scaledCoordinate) {
-						await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
-					}
-
-					await mouse.doubleClick(Button.LEFT);
-					return jsonResult({ok: true});
-				}
-
-				case 'scroll': {
-					if (!scaledCoordinate) {
-						throw new Error('Coordinate required for scroll');
-					}
-
-					if (!text) {
-						throw new Error('Text required for scroll (direction like "up", "down:5")');
-					}
-
-					// Parse direction and optional amount from text (e.g. "down" or "down:5")
-					const parts = text.split(':');
-					const direction = parts[0];
-					const amountStr = parts[1];
-					const amount = amountStr ? parseInt(amountStr, 10) : 300;
-
-					if (!direction) {
-						throw new Error('Scroll direction required');
-					}
-
-					if (amountStr !== undefined && (isNaN(amount) || amount <= 0)) {
-						throw new Error(`Invalid scroll amount: ${amountStr}`);
-					}
-
-					// Move to position first
-					await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
-
-					// On Linux nut.js counts wheel clicks instead of pixels. One click is worth about 120 pixels.
-					const distance = process.platform === 'linux' ? Math.max(1, Math.round(amount / 120)) : amount;
-
-					// Scroll in the specified direction. nut.js has left and right the wrong way round.
-					switch (direction.toLowerCase()) {
-						case 'up':
-							await mouse.scrollUp(distance);
-							break;
-						case 'down':
-							await mouse.scrollDown(distance);
-							break;
-						case 'left':
-							await mouse.scrollRight(distance);
-							break;
-						case 'right':
-							await mouse.scrollLeft(distance);
-							break;
-						default:
-							throw new Error(`Invalid scroll direction: ${direction}. Use "up", "down", "left", or "right"`);
-					}
-
-					return jsonResult({ok: true});
-				}
-
-				case 'get_screenshot': {
-					// Capture the entire screen (may be at Retina resolution)
-					const image = await grabScreen();
-
-					// Then resize to fit within API limits
-					const apiScaleFactor = getSizeToApiScale(image.getWidth(), image.getHeight());
-					if (apiScaleFactor < 1) {
-						image.resize(
-							Math.floor(image.getWidth() * apiScaleFactor),
-							Math.floor(image.getHeight() * apiScaleFactor),
-						);
-					}
-
-					// Get PNG buffer from Jimp
-					const pngBuffer = await image.getBufferAsync('image/png');
-
-					// Compress PNG using sharp, to fit size limits
-					const optimizedBuffer = await sharp(pngBuffer)
-						.png({quality: 80, compressionLevel: 9})
-						.toBuffer();
-
-					// Convert optimized buffer to base64
-					const base64Data = optimizedBuffer.toString('base64');
-
-					return {
-						content: [
-							{
-								type: 'text',
-								text: JSON.stringify({
-									// Report the image dimensions - Claude should use coordinates within this space
-									// These may differ from the actual display due to scaling for API limits
-									image_width: image.getWidth(),
-									image_height: image.getHeight(),
-								}),
-							},
-							{
-								type: 'image',
-								data: base64Data,
-								mimeType: 'image/png',
-							},
-						],
-					};
-				}
+			// Then resize to fit within API limits
+			const apiScaleFactor = getSizeToApiScale(image.getWidth(), image.getHeight());
+			if (apiScaleFactor < 1) {
+				image.resize(
+					Math.floor(image.getWidth() * apiScaleFactor),
+					Math.floor(image.getHeight() * apiScaleFactor),
+				);
 			}
+
+			// Get PNG buffer from Jimp
+			const pngBuffer = await image.getBufferAsync('image/png');
+
+			// Compress PNG using sharp, to fit size limits
+			const optimizedBuffer = await sharp(pngBuffer)
+				.png({quality: 80, compressionLevel: 9})
+				.toBuffer();
+
+			// Convert optimized buffer to base64
+			const base64Data = optimizedBuffer.toString('base64');
+
+			return {
+				content: [
+					{
+						type: 'text',
+						text: JSON.stringify({
+							// Report the image dimensions - Claude should use coordinates within this space
+							// These may differ from the actual display due to scaling for API limits
+							image_width: image.getWidth(),
+							image_height: image.getHeight(),
+						}),
+					},
+					{
+						type: 'image',
+						data: base64Data,
+						mimeType: 'image/png',
+					},
+				],
+			};
+		},
+	);
+
+	server.registerTool(
+		'get_cursor_position',
+		{
+			title: 'Get Cursor Position',
+			description: 'Get the current (x, y) pixel coordinate of the cursor on the screen.',
+			inputSchema: z.object({}).strict(),
+			annotations: readOnly,
+		},
+		async () => {
+			const pos = await mouse.getPosition();
+			const scale = await getApiToLogicalScale();
+			// Return coordinates in API image space (scaled down from logical)
+			// so Claude can correlate with what it sees in screenshots
+			return jsonResult({
+				x: Math.round(pos.x / scale),
+				y: Math.round(pos.y / scale),
+			});
+		},
+	);
+
+	server.registerTool(
+		'key',
+		{
+			title: 'Press Key',
+			description: 'Press a key or key-combination on the keyboard.',
+			inputSchema: z.object({
+				text: z.string().min(1).describe('Key or key-combination to press, e.g. "Return" or "ctrl+c"'),
+			}).strict(),
+			annotations: notReadOnly,
+		},
+		async ({text}) => {
+			const keys = toKeys(text);
+			await keyboard.pressKey(...keys);
+			await keyboard.releaseKey(...keys);
+			return jsonResult({ok: true});
+		},
+	);
+
+	server.registerTool(
+		'type',
+		{
+			title: 'Type Text',
+			description: 'Type a string of text on the keyboard.',
+			inputSchema: z.object({
+				text: z.string().min(1).describe('Text to type'),
+			}).strict(),
+			annotations: notReadOnly,
+		},
+		async ({text}) => {
+			if (process.platform === 'linux' && hasXdotool()) {
+				xdotoolType(text);
+			} else {
+				await keyboard.type(text);
+			}
+
+			return jsonResult({ok: true});
+		},
+	);
+
+	server.registerTool(
+		'mouse_move',
+		{
+			title: 'Move Mouse',
+			description: 'Move the cursor to a specified (x, y) pixel coordinate on the screen.',
+			inputSchema: z.object({coordinate: coordinateSchema}).strict(),
+			annotations: notReadOnly,
+		},
+		async ({coordinate}) => {
+			await moveTo(coordinate);
+			return jsonResult({ok: true});
+		},
+	);
+
+	const clicks = [
+		{
+			name: 'left_click', title: 'Left Click', verb: 'Click the left mouse button', click: async () => mouse.leftClick(),
+		},
+		{
+			name: 'right_click', title: 'Right Click', verb: 'Click the right mouse button', click: async () => mouse.rightClick(),
+		},
+		{
+			name: 'middle_click', title: 'Middle Click', verb: 'Click the middle mouse button', click: async () => mouse.click(Button.MIDDLE),
+		},
+		{
+			name: 'double_click', title: 'Double Click', verb: 'Double-click the left mouse button', click: async () => mouse.doubleClick(Button.LEFT),
+		},
+	];
+	for (const {name, title, verb, click} of clicks) {
+		server.registerTool(
+			name,
+			{
+				title,
+				description: `${verb}. If coordinate is provided, moves to that position first.`,
+				inputSchema: clickInput,
+				annotations: notReadOnly,
+			},
+			async ({coordinate}) => {
+				if (coordinate) {
+					await moveTo(coordinate);
+				}
+
+				await click();
+				return jsonResult({ok: true});
+			},
+		);
+	}
+
+	server.registerTool(
+		'left_click_drag',
+		{
+			title: 'Drag',
+			description: 'Click and drag the cursor from start_coordinate to coordinate.',
+			inputSchema: z.object({
+				start_coordinate: coordinateSchema.describe('(x, y): Where to start the drag'),
+				coordinate: coordinateSchema.describe('(x, y): Where to end the drag'),
+			}).strict(),
+			annotations: notReadOnly,
+		},
+		async ({start_coordinate: startCoordinate, coordinate}) => {
+			// Check the end before pressing the button, so a bad coordinate can't leave it held down
+			const [x, y] = await toLogicalCoordinate(coordinate as [number, number]);
+			await moveTo(startCoordinate);
+
+			// Move there in small steps. If the cursor jumps, some apps don't see a drag.
+			await mouse.drag(straightTo(new Point(x, y)));
+			return jsonResult({ok: true});
+		},
+	);
+
+	server.registerTool(
+		'scroll',
+		{
+			title: 'Scroll',
+			description: 'Scroll the screen in a specified direction. Moves to the coordinate first.',
+			inputSchema: z.object({
+				coordinate: coordinateSchema,
+				direction: z.enum(['up', 'down', 'left', 'right']),
+				amount: z.number().int().positive().default(300).describe('Pixels to scroll'),
+			}).strict(),
+			annotations: notReadOnly,
+		},
+		async ({coordinate, direction, amount}) => {
+			await moveTo(coordinate);
+
+			// On Linux nut.js counts wheel clicks instead of pixels. One click is worth about 120 pixels.
+			const distance = process.platform === 'linux' ? Math.max(1, Math.round(amount / 120)) : amount;
+
+			// nut.js has left and right the wrong way round.
+			switch (direction) {
+				case 'up':
+					await mouse.scrollUp(distance);
+					break;
+				case 'down':
+					await mouse.scrollDown(distance);
+					break;
+				case 'left':
+					await mouse.scrollRight(distance);
+					break;
+				case 'right':
+					await mouse.scrollLeft(distance);
+					break;
+			}
+
+			return jsonResult({ok: true});
 		},
 	);
 }
