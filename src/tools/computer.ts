@@ -328,19 +328,22 @@ export function registerComputer(server: McpServer): void {
 					// Move to position first
 					await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
 
-					// Scroll in the specified direction
+					// On Linux nut.js counts wheel clicks instead of pixels. One click is worth about 120 pixels.
+					const distance = process.platform === 'linux' ? Math.max(1, Math.round(amount / 120)) : amount;
+
+					// Scroll in the specified direction. nut.js has left and right the wrong way round.
 					switch (direction.toLowerCase()) {
 						case 'up':
-							await mouse.scrollUp(amount);
+							await mouse.scrollUp(distance);
 							break;
 						case 'down':
-							await mouse.scrollDown(amount);
+							await mouse.scrollDown(distance);
 							break;
 						case 'left':
-							await mouse.scrollLeft(amount);
+							await mouse.scrollRight(distance);
 							break;
 						case 'right':
-							await mouse.scrollRight(amount);
+							await mouse.scrollLeft(distance);
 							break;
 						default:
 							throw new Error(`Invalid scroll direction: ${direction}. Use "up", "down", "left", or "right"`);
