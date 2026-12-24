@@ -153,8 +153,8 @@ const toolDescription = `Use a mouse and keyboard to interact with a computer, a
 * This is an interface to a desktop GUI. You do not have access to a terminal or applications menu. You must click on desktop icons to start applications.
 * Always prefer using keyboard shortcuts rather than clicking, where possible.
 * If you see boxes with two letters in them, typing these letters will click that element. Use this instead of other shortcuts or clicking, where possible.
-* Some applications may take time to start or process actions, so you may need to wait and take successive screenshots to see the results of your actions. E.g. if you click on Firefox and a window doesn't open, try taking another screenshot.
-* Screenshots are taken immediately, so one taken straight after an action may still show the screen from before it. If an action seems to have had no effect, take another screenshot before repeating it: repeating an action that did work can undo it, e.g. by unticking a checkbox you just ticked.
+* Screenshots are taken immediately, and don't wait for your last action to finish. After an action that can take time, like opening an app, loading a page or submitting a form, consider waiting a second or two before taking a screenshot, if you have a way to (e.g. a sleep command in another tool). If the screen still looks unchanged or half-loaded, take another screenshot.
+* If an action seems to have had no effect, take another screenshot before repeating it. The first screenshot may have been too early, and repeating an action that did work can undo it, e.g. by unticking a checkbox you just ticked.
 * Whenever you intend to move the cursor to click on an element like an icon, you should consult a screenshot to determine the coordinates of the element before moving the cursor.
 * If you tried clicking on a program or link but it failed to load, even after waiting, try adjusting your cursor position so that the tip of the cursor visually falls on the element that you want to click.
 * Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element. Don't click boxes on their edges unless asked.
