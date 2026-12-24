@@ -6,6 +6,7 @@ import {
 	Point,
 	screen,
 	Button,
+	straightTo,
 	imageToJimp,
 } from '@nut-tree-fork/nut-js';
 import {execFileSync} from 'node:child_process';
@@ -269,9 +270,8 @@ export function registerComputer(server: McpServer): void {
 						throw new Error('Coordinate required for left_click_drag');
 					}
 
-					await mouse.pressButton(Button.LEFT);
-					await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
-					await mouse.releaseButton(Button.LEFT);
+					// Move there in small steps. If the cursor jumps, some apps don't see a drag.
+					await mouse.drag(straightTo(new Point(scaledCoordinate[0], scaledCoordinate[1])));
 					return jsonResult({ok: true});
 				}
 
