@@ -6,7 +6,6 @@ import {
 	Point,
 	screen,
 	Button,
-	straightTo,
 	imageToJimp,
 } from '@nut-tree-fork/nut-js';
 import {execFileSync} from 'node:child_process';
@@ -24,8 +23,7 @@ import {jsonResult} from '../utils/response.js';
  */
 async function grabScreen(): Promise<ReturnType<typeof imageToJimp>> {
 	try {
-		// X11 doesn't define the fourth byte of a pixel. Read as alpha, it makes parts of the screenshot see-through.
-		return imageToJimp(await screen.grab()).opaque();
+		return imageToJimp(await screen.grab());
 	} catch {
 		// Fallback: use screencapture CLI (macOS only)
 		const tmpPath = join(tmpdir(), `computer-use-mcp-${Date.now()}.png`);
@@ -271,8 +269,9 @@ export function registerComputer(server: McpServer): void {
 						throw new Error('Coordinate required for left_click_drag');
 					}
 
-					// Move there in small steps. If the cursor jumps, some apps don't see a drag.
-					await mouse.drag(straightTo(new Point(scaledCoordinate[0], scaledCoordinate[1])));
+					await mouse.pressButton(Button.LEFT);
+					await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
+					await mouse.releaseButton(Button.LEFT);
 					return jsonResult({ok: true});
 				}
 
@@ -329,23 +328,19 @@ export function registerComputer(server: McpServer): void {
 					// Move to position first
 					await mouse.setPosition(new Point(scaledCoordinate[0], scaledCoordinate[1]));
 
-					// On Linux nut.js counts wheel clicks instead of pixels, and swaps left and right. One click is worth about 120 pixels.
-					const isLinux = process.platform === 'linux';
-					const distance = isLinux ? Math.max(1, Math.round(amount / 120)) : amount;
-
 					// Scroll in the specified direction
 					switch (direction.toLowerCase()) {
 						case 'up':
-							await mouse.scrollUp(distance);
+							await mouse.scrollUp(amount);
 							break;
 						case 'down':
-							await mouse.scrollDown(distance);
+							await mouse.scrollDown(amount);
 							break;
 						case 'left':
-							await (isLinux ? mouse.scrollRight(distance) : mouse.scrollLeft(distance));
+							await mouse.scrollLeft(amount);
 							break;
 						case 'right':
-							await (isLinux ? mouse.scrollLeft(distance) : mouse.scrollRight(distance));
+							await mouse.scrollRight(amount);
 							break;
 						default:
 							throw new Error(`Invalid scroll direction: ${direction}. Use "up", "down", "left", or "right"`);

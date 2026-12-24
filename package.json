@@ -20,7 +20,7 @@
     "start": "npm run build && node dist/main.js",
     "test": "vitest run",
     "test:watch": "vitest --watch",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "test:e2e": "RUN_E2E_TEST=1 vitest run src/desktop.test.ts --testTimeout 60000",
     "lint": "eslint",
     "clean": "rm -rf dist",
     "build": "tsc --project tsconfig.build.json",

@@ -1,31 +1,23 @@
-# A small Linux desktop with a few known apps, for the e2e tests.
-# Build it from the repo root: docker build --platform linux/amd64 -f e2e/Dockerfile -t computer-use-mcp-desktop .
-FROM node:24-trixie-slim AS server
+# A small Linux desktop with a few known apps, for src/desktop.test.ts.
+FROM node:24-trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+	xvfb x11-utils xdotool openbox pcmanfm mousepad galculator xterm firefox-esr \
+	adwaita-icon-theme librsvg2-common fonts-dejavu-core libglib2.0-bin
+
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --audit false --fund false
+RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev --audit false --fund false
+RUN npm run build
 
-FROM node:24-trixie-slim
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends \
-		xvfb x11-utils xdotool openbox \
-		pcmanfm mousepad galculator xterm firefox-esr \
-		adwaita-icon-theme librsvg2-common fonts-dejavu-core libglib2.0-bin procps \
-	&& rm -rf /var/lib/apt/lists/*
-
-COPY --from=server /app/package.json /app/
-COPY --from=server /app/node_modules /app/node_modules
-COPY --from=server /app/dist /app/dist
-
-COPY e2e/desktop/firefox-policies.json /etc/firefox/policies/policies.json
-COPY e2e/desktop/start.sh e2e/desktop/site.mjs /desktop/
-COPY --chown=node:node e2e/desktop/home/ /home/node/
+COPY e2e/firefox-policies.json /etc/firefox/policies/policies.json
+COPY e2e/page.html /
+COPY --chown=node:node e2e/home/ /home/node/
 
 USER node
 WORKDIR /home/node
 # gsettings writes to a plain file, so apps keep their settings without a D-Bus session.
 ENV DISPLAY=:1 LANG=C.UTF-8 GSETTINGS_BACKEND=keyfile NO_AT_BRIDGE=1 GTK_THEME=Adwaita
-CMD ["bash", "/desktop/start.sh"]
+# Openbox starts the icons itself: a window that opens before it is ready can stay hidden.
+CMD Xvfb :1 -screen 0 1920x1080x24 & until xdpyinfo >/dev/null 2>&1; do sleep 0.1; done; exec openbox --startup 'pcmanfm --desktop'

@@ -35,7 +35,7 @@ Pull requests are welcomed on GitHub! To get started:
 1. Install Git and Node.js
 2. Clone the repository
 3. Install dependencies with `npm install`
-4. Run `npm run test` to run tests, and `npm run test:e2e` to try the server on a Linux desktop in Docker
+4. Run `npm run test` to run tests
 5. Build with `npm run build`
 
 ## Releases
