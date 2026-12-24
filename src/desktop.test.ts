@@ -32,7 +32,7 @@ async function open(command: string, search: string): Promise<void> {
 	await sleep(1000);
 }
 
-async function computer(action: string, args: {coordinate?: [number, number]; text?: string} = {}): Promise<CallToolResult['content']> {
+async function computer(action: string, args: {coordinate?: [number, number]; start_coordinate?: [number, number]; text?: string} = {}): Promise<CallToolResult['content']> {
 	const result = await client.callTool({name: 'computer', arguments: {action, ...args}}) as CallToolResult;
 	expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
 	return result.content;
@@ -147,8 +147,7 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			await open('xterm -geometry 80x24+400+300', '--class xterm');
 			const position = async () => sh('xdotool search --onlyvisible --class xterm getwindowgeometry | grep Position');
 			const before = await position();
-			await computer('mouse_move', {coordinate: [420, 233]});
-			await computer('left_click_drag', {coordinate: [620, 333]});
+			await computer('left_click_drag', {start_coordinate: [420, 233], coordinate: [620, 333]});
 			expect(await position()).not.toBe(before);
 		});
 
@@ -157,8 +156,7 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			await open('pcmanfm /tmp/files', '--name ^files$');
 			await sh('xdotool search --onlyvisible --name ^files$ windowmove 100 100 windowsize 900 600');
 			await sleep(1000);
-			await computer('mouse_move', {coordinate: [321, 172]});
-			await computer('left_click_drag', {coordinate: [237, 172]});
+			await computer('left_click_drag', {start_coordinate: [321, 172], coordinate: [237, 172]});
 			await waitFor('test -e /tmp/files/Folder/note.txt');
 		});
 
