@@ -123,6 +123,22 @@ async function getApiToLogicalScale(): Promise<number> {
 	return 1 / apiScaleFactor;
 }
 
+/**
+ * Scale a coordinate from API image space to logical screen space, and check it's on the screen.
+ */
+async function toLogicalCoordinate(coordinate: [number, number]): Promise<[number, number]> {
+	const scale = await getApiToLogicalScale();
+	const x = Math.round(coordinate[0] * scale);
+	const y = Math.round(coordinate[1] * scale);
+
+	const [width, height] = [await screen.width(), await screen.height()];
+	if (x < 0 || x >= width || y < 0 || y >= height) {
+		throw new Error(`Coordinates (${x}, ${y}) are outside display bounds of ${width}x${height}`);
+	}
+
+	return [x, y];
+}
+
 // Define the action enum values
 const ActionEnum = z.enum([
 	'key',
@@ -144,7 +160,7 @@ const actionDescription = `The action to perform. The available actions are:
 * get_cursor_position: Get the current (x, y) pixel coordinate of the cursor on the screen.
 * mouse_move: Move the cursor to a specified (x, y) pixel coordinate on the screen.
 * left_click: Click the left mouse button. If coordinate is provided, moves to that position first.
-* left_click_drag: Click and drag the cursor to a specified (x, y) pixel coordinate on the screen.
+* left_click_drag: Click and drag the cursor from start_coordinate to coordinate. Both are required.
 * right_click: Click the right mouse button. If coordinate is provided, moves to that position first.
 * middle_click: Click the middle mouse button. If coordinate is provided, moves to that position first.
 * double_click: Double-click the left mouse button. If coordinate is provided, moves to that position first.
@@ -182,6 +198,7 @@ export function registerComputer(server: McpServer): void {
 			inputSchema: z.object({
 				action: ActionEnum.describe(actionDescription),
 				coordinate: coordinateSchema.optional(),
+				start_coordinate: coordinateSchema.optional().describe('(x, y): Where to start the drag. Only used by left_click_drag'),
 				text: z.string().optional().describe('Text to type or key command to execute'),
 			}).strict(),
 			// Note: No outputSchema because this tool returns varying content types including images
@@ -190,24 +207,9 @@ export function registerComputer(server: McpServer): void {
 			},
 		},
 		async (args) => {
-			const {action, coordinate, text} = args as {action: z.infer<typeof ActionEnum>; coordinate?: [number, number]; text?: string};
+			const {action, coordinate, start_coordinate: startCoordinate, text} = args as {action: z.infer<typeof ActionEnum>; coordinate?: [number, number]; start_coordinate?: [number, number]; text?: string};
 
-			// Scale coordinates from API image space to logical screen space
-			let scaledCoordinate = coordinate;
-			if (coordinate) {
-				const scale = await getApiToLogicalScale();
-				scaledCoordinate = [
-					Math.round(coordinate[0] * scale),
-					Math.round(coordinate[1] * scale),
-				];
-
-				// Validate coordinates are within display bounds
-				const [x, y] = scaledCoordinate;
-				const [width, height] = [await screen.width(), await screen.height()];
-				if (x < 0 || x >= width || y < 0 || y >= height) {
-					throw new Error(`Coordinates (${x}, ${y}) are outside display bounds of ${width}x${height}`);
-				}
-			}
+			const scaledCoordinate = coordinate && await toLogicalCoordinate(coordinate);
 
 			// Implement system actions using nut-js
 			switch (action) {
@@ -270,6 +272,13 @@ export function registerComputer(server: McpServer): void {
 					if (!scaledCoordinate) {
 						throw new Error('Coordinate required for left_click_drag');
 					}
+
+					if (!startCoordinate) {
+						throw new Error('Start coordinate required for left_click_drag');
+					}
+
+					const start = await toLogicalCoordinate(startCoordinate);
+					await mouse.setPosition(new Point(start[0], start[1]));
 
 					// Move there in small steps. If the cursor jumps, some apps don't see a drag.
 					await mouse.drag(straightTo(new Point(scaledCoordinate[0], scaledCoordinate[1])));
