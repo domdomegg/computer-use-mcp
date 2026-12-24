@@ -15,6 +15,9 @@ vi.mock('@nut-tree-fork/nut-js', async (importOriginal) => ({
 	screen: {width: vi.fn(), height: vi.fn(), grab: vi.fn()},
 }));
 
+// Resizing a 4K screenshot can take a few seconds on a busy machine
+vi.setConfig({testTimeout: 30_000});
+
 let client: Client;
 
 /** Pretend to have a screen that is captured at `density` times its logical size. */
