@@ -189,6 +189,7 @@ describe.each([
 
 			expect(result.tools.map((t) => t.name)).toEqual([
 				'get_screenshot',
+				'zoom',
 				'get_cursor_position',
 				'key',
 				'type',

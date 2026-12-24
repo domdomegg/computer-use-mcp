@@ -70,6 +70,56 @@ test('clicks follow the size of the last screenshot', async () => {
 	}
 });
 
+describe('zoom', () => {
+	/** Zoom, and return the picture's size and the colour in its middle. */
+	const zoom = async (region: number[]) => {
+		const result = await client.callTool({name: 'zoom', arguments: {region}}) as CallToolResult;
+		const block = result.content.find((block) => block.type === 'image');
+		const picture = await Jimp.read(Buffer.from(block!.data, 'base64'));
+		return {
+			width: picture.getWidth(),
+			height: picture.getHeight(),
+			colour: Jimp.intToRGBA(picture.getPixelColor(Math.floor(picture.getWidth() / 2), Math.floor(picture.getHeight() / 2))),
+		};
+	};
+
+	beforeEach(() => {
+		// A black Retina screen with a red square around (1650, 870)
+		setScreen(1920, 1080, 2);
+		vi.mocked(screen.grab).mockImplementation(async () => new Jimp(3840, 2160, 0x000000FF)
+			.composite(new Jimp(20, 20, 0xFF0000FF), 3290, 1730) as never);
+	});
+
+	test.each([1280, 2576])('shows the right part of the screen, after a screenshot of %i pixels', async (maxLongEdge) => {
+		const {image_width: width} = await callTool('get_screenshot', {max_long_edge: maxLongEdge});
+		const [x, y] = [1650, 870].map((position) => position * width! / 1920) as [number, number];
+		const picture = await zoom([x - 16, y - 9, x + 16, y + 9]);
+		expect(picture.colour).toMatchObject({r: 255, g: 0, b: 0});
+		// It fills the size of the screenshot
+		expect(picture.width).toBeGreaterThan(width! * 0.95);
+		expect(picture.width).toBeLessThanOrEqual(width!);
+	});
+
+	test('keeps the shape of the region', async () => {
+		await callTool('get_screenshot');
+		const {width, height} = await zoom([100, 100, 200, 500]);
+		expect(height).toBe(720);
+		expect(width).toBe(180);
+	});
+
+	test('doesn\'t change where clicks go', async () => {
+		await callTool('get_screenshot');
+		await zoom([0, 0, 100, 100]);
+		await callTool('mouse_move', {coordinate: [640, 360]});
+		expect(mouse.setPosition).toHaveBeenLastCalledWith({x: 960, y: 540});
+	});
+
+	test.each([[[200, 100, 100, 200]], [[100, 100, 100, 200]], [[0, 0, 1281, 720]]])('rejects %o', async (region) => {
+		await callTool('get_screenshot');
+		expect((await client.callTool({name: 'zoom', arguments: {region}})).isError).toBe(true);
+	});
+});
+
 describe.each([
 	['a small screen', 1280, 720, 1],
 	['a big screen', 1920, 1080, 1],

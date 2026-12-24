@@ -27,6 +27,10 @@
       "description": "Take a screenshot of the screen."
     },
     {
+      "name": "zoom",
+      "description": "Look closely at part of the screen."
+    },
+    {
       "name": "get_cursor_position",
       "description": "Get the position of the cursor."
     },
