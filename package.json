@@ -1,6 +1,6 @@
 {
   "name": "computer-use-mcp",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "💻 MCP server for Claude to control your computer",
   "license": "MIT",
   "author": "Adam Jones (domdomegg)",
