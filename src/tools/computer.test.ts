@@ -15,6 +15,9 @@ vi.mock('@nut-tree-fork/nut-js', async (importOriginal) => ({
 	screen: {width: vi.fn(), height: vi.fn(), grab: vi.fn()},
 }));
 
+// Resizing a 4K screenshot can take a few seconds on a busy machine
+vi.setConfig({testTimeout: 30_000});
+
 let client: Client;
 
 /** Pretend to have a screen that is captured at `density` times its logical size. */
@@ -39,6 +42,32 @@ beforeEach(async () => {
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	client = new Client({name: 'test', version: '1.0.0'});
 	await Promise.all([createServer().connect(serverTransport), client.connect(clientTransport)]);
+});
+
+test.each([
+	[1024, 768, {}, 1024, 768],
+	[1920, 1080, {}, 1280, 720],
+	[3840, 2160, {}, 1280, 720],
+	[1920, 1080, {max_long_edge: 2576}, 1920, 1080],
+	// The rest are from Claude's docs, or have to fit its patch limit
+	[3840, 2160, {max_long_edge: 2576}, 2576, 1449],
+	[1920, 1080, {max_long_edge: 1568}, 1456, 819],
+	[1075, 1520, {max_long_edge: 1568}, 924, 1307],
+	[5120, 1080, {max_long_edge: 2576}, 2576, 543],
+])('a %ix%i screen with %o gives a %ix%i screenshot', async (width, height, args, imageWidth, imageHeight) => {
+	setScreen(width, height, 1);
+	expect(await callTool('get_screenshot', args)).toEqual({image_width: imageWidth, image_height: imageHeight});
+});
+
+test('clicks follow the size of the last screenshot', async () => {
+	setScreen(1920, 1080, 2);
+	for (const args of [{max_long_edge: 1568}, {max_long_edge: 2576}, {}]) {
+		// eslint-disable-next-line no-await-in-loop
+		const image = await callTool('get_screenshot', args);
+		// eslint-disable-next-line no-await-in-loop
+		await callTool('mouse_move', {coordinate: [image.image_width! / 4, image.image_height! / 4]});
+		expect(mouse.setPosition).toHaveBeenLastCalledWith({x: 480, y: 270});
+	}
 });
 
 describe.each([
