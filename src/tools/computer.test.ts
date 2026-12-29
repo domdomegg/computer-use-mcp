@@ -20,6 +20,10 @@ vi.mock('@nut-tree-fork/nut-js', async (importOriginal) => ({
 	screen: {width: vi.fn(), height: vi.fn(), grab: vi.fn()},
 }));
 
+// Makes nut.js look at the size of the desktop again
+const {setXDisplayName} = vi.hoisted(() => ({setXDisplayName: vi.fn()}));
+vi.mock('@nut-tree-fork/libnut-linux', () => ({default: {setXDisplayName}}));
+
 // Resizing a 4K screenshot can take a few seconds on a busy machine
 vi.setConfig({testTimeout: 30_000});
 
@@ -176,14 +180,16 @@ describe.each(['linux', 'darwin'] as const)('with several displays on %s', (plat
 	async function setMonitors(...monitors: Monitor[]): Promise<void> {
 		const [first] = monitors as [Monitor];
 		if (platform === 'linux') {
-			// X11 has one big screen, with every monitor on it
-			setScreen(Math.max(...monitors.map(({x, width}) => x + width)), Math.max(...monitors.map(({y, height}) => y + height)), 1);
-			const desktop = new Jimp(await screen.width(), await screen.height());
+			// X11 has one big screen, with every monitor on it. nut.js doesn't see it change until it connects again.
+			const desktop = new Jimp(Math.max(...monitors.map(({x, width}) => x + width)), Math.max(...monitors.map(({y, height}) => y + height)));
 			for (const monitor of monitors) {
 				desktop.composite(paint(monitor), monitor.x, monitor.y);
 			}
 
-			vi.mocked(screen.grab).mockImplementation(async () => desktop.clone() as never);
+			setXDisplayName.mockImplementation(() => {
+				setScreen(desktop.getWidth(), desktop.getHeight(), 1);
+				vi.mocked(screen.grab).mockImplementation(async () => desktop.clone() as never);
+			});
 			vi.mocked(execFileSync).mockImplementation(() => [
 				`Monitors: ${monitors.length}`,
 				// Monitors aren't always listed with the primary one first
@@ -294,6 +300,17 @@ describe.each(['linux', 'darwin'] as const)('with several displays on %s', (plat
 		await setMonitors(main, tall, {...left, y: left.y + 200});
 		await expectError('mouse_move', {coordinate: [100, 100]}, /take another screenshot/i);
 		expect(mouse.setPosition).not.toHaveBeenCalled();
+	});
+
+	test('a display can be plugged in, resized or unplugged later', async () => {
+		await setMonitors(main);
+		await look();
+		await setMonitors(main, tall);
+		expect(await look({display: await getId('tall')})).toEqual({width: 720, height: 1280, colour: 0x00FF00});
+		await setMonitors(main, {...tall, width: 1000, height: 1000});
+		expect(await look({display: await getId('tall')})).toEqual({width: 1000, height: 1000, colour: 0x00FF00});
+		await setMonitors(main);
+		expect(await look()).toEqual({width: 1280, height: 720, colour: 0xFF0000});
 	});
 
 	test('get_screenshot rejects a display that doesn\'t exist', async () => {

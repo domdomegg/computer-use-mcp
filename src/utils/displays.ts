@@ -20,13 +20,19 @@ const run = (command: string, args: string[]): string => execFileSync(command, a
 // e.g. " 0: +*DP-1 1920/527x1080/296+0+0  DP-1". The * marks the primary monitor, and the number after each slash is in mm.
 const xrandrMonitor = /^ *\d+: \+?(\*?)(.+) (\d+)\/\d+x(\d+)\/\d+\+(-?\d+)\+(-?\d+)/gm;
 
-function listLinuxDisplays(): Display[] {
+async function listLinuxDisplays(): Promise<Display[]> {
 	let output;
 	try {
-		output = run('xrandr', ['--listmonitors']);
+		// Without --current, it asks each output what's connected, which is slow
+		output = run('xrandr', ['--current', '--listmonitors']);
 	} catch {
 		return []; // e.g. xrandr isn't installed
 	}
+
+	// nut.js remembers the size the desktop had when it connected to the X server. If a display was plugged in since, it
+	// can't capture the new part, and if the desktop got smaller, it crashes. So make it connect again, which is quick.
+	const {default: libnut} = await import('@nut-tree-fork/libnut-linux') as unknown as {default: {setXDisplayName: (name: string) => void}};
+	libnut.setXDisplayName(process.env.DISPLAY!);
 
 	const displays = [...output.matchAll(xrandrMonitor)].map(([, star, name, width, height, x, y]) => ({
 		id: name!, name: name!, x: Number(x), y: Number(y), width: Number(width), height: Number(height), primary: star === '*',
@@ -60,7 +66,7 @@ function listMacDisplays(): Display[] {
 /**
  * List the displays, or return an empty list if we can't tell them apart.
  */
-export function listDisplays(): Display[] {
+export async function listDisplays(): Promise<Display[]> {
 	if (process.platform === 'linux') {
 		return listLinuxDisplays();
 	}

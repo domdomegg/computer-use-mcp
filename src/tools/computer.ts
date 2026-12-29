@@ -50,7 +50,7 @@ async function getMainScreen(): Promise<Display> {
 }
 
 async function getDisplays(): Promise<Display[]> {
-	const displays = listDisplays();
+	const displays = await listDisplays();
 	return displays.length > 0 ? displays : [await getMainScreen()];
 }
 

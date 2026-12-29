@@ -219,6 +219,13 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			expect(await sh('xdotool getmouselocation')).toContain('x:1480 y:706');
 		});
 
+		test('displays can be unplugged and plugged in', async () => {
+			await sh('xrandr --delmonitor tall && xrandr --output screen --off --fb 1280x720');
+			expect(await sharp(await screenshot()).metadata()).toMatchObject({width: 1280, height: 720});
+			await sh('xrandr --fb 1920x1080 && xrandr --setmonitor tall 640/169x960/254+1280+100 none');
+			expect(await sharp(await screenshot({display: 'tall'})).metadata()).toMatchObject({width: 640, height: 960});
+		});
+
 		test('nothing is clicked if the display has gone', async () => {
 			await screenshot({display: 'tall'});
 			await sh('xrandr --delmonitor tall');
