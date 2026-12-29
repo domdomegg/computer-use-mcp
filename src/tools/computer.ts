@@ -19,6 +19,14 @@ import {toKeys} from '../utils/xdotoolStringToKeys.js';
 import {jsonResult} from '../utils/response.js';
 
 /**
+ * Read a PNG. Jimp can do this too, but its PNG library doesn't work on Node 27.
+ */
+async function readPng(png: Buffer): Promise<Jimp> {
+	const {data, info: {width, height}} = await sharp(png).ensureAlpha().raw().toBuffer({resolveWithObject: true});
+	return new Jimp({data, width, height});
+}
+
+/**
  * Grab the primary display, or on Linux the whole desktop. Falls back to the macOS `screencapture` CLI
  * if nut-js fails (e.g. on macOS 26+ where CGDisplayCreateImageForRect was removed).
  */
@@ -28,7 +36,7 @@ async function grabScreen(): Promise<ReturnType<typeof imageToJimp>> {
 		return imageToJimp(await screen.grab()).opaque();
 	} catch {
 		// Fallback: use screencapture CLI (macOS only)
-		return Jimp.read(screencapture());
+		return readPng(screencapture());
 	}
 }
 
@@ -68,7 +76,7 @@ async function getDisplay(id?: string): Promise<Display> {
  */
 async function grabDisplay({x, y, width, height, primary}: Display): Promise<Jimp> {
 	if (process.platform === 'darwin') {
-		return primary ? grabScreen() : Jimp.read(screencapture(`-R${x},${y},${width},${height}`));
+		return primary ? grabScreen() : readPng(screencapture(`-R${x},${y},${width},${height}`));
 	}
 
 	const image = await grabScreen();
