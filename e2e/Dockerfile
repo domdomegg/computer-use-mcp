@@ -1,7 +1,7 @@
 # A small Linux desktop with a few known apps, for src/desktop.test.ts.
 FROM node:24-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-	xvfb x11-utils xdotool openbox pcmanfm mousepad galculator xterm firefox-esr \
+	xvfb x11-utils x11-xserver-utils xdotool openbox pcmanfm mousepad galculator xterm firefox-esr \
 	adwaita-icon-theme librsvg2-common fonts-dejavu-core libglib2.0-bin
 
 WORKDIR /app

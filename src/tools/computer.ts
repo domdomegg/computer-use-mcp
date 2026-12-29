@@ -11,17 +11,16 @@ import {
 	imageToJimp,
 } from '@nut-tree-fork/nut-js';
 import {execFileSync} from 'node:child_process';
-import {readFileSync, unlinkSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import Jimp from 'jimp';
 import sharp from 'sharp';
+import {listDisplays, screencapture, type Display} from '../utils/displays.js';
 import {toKeys} from '../utils/xdotoolStringToKeys.js';
 import {jsonResult} from '../utils/response.js';
 
 /**
- * Grab the screen, falling back to the macOS `screencapture` CLI if nut-js fails
- * (e.g. on macOS 26+ where CGDisplayCreateImageForRect was removed).
+ * Grab the primary display, or on Linux the whole desktop. Falls back to the macOS `screencapture` CLI
+ * if nut-js fails (e.g. on macOS 26+ where CGDisplayCreateImageForRect was removed).
  */
 async function grabScreen(): Promise<ReturnType<typeof imageToJimp>> {
 	try {
@@ -29,19 +28,52 @@ async function grabScreen(): Promise<ReturnType<typeof imageToJimp>> {
 		return imageToJimp(await screen.grab()).opaque();
 	} catch {
 		// Fallback: use screencapture CLI (macOS only)
-		const tmpPath = join(tmpdir(), `computer-use-mcp-${Date.now()}.png`);
-		try {
-			execFileSync('screencapture', ['-x', tmpPath]);
-			const buffer = readFileSync(tmpPath);
-			return await Jimp.read(buffer);
-		} finally {
-			try {
-				unlinkSync(tmpPath);
-			} catch {
-				/* ignore cleanup errors */
-			}
-		}
+		return Jimp.read(screencapture());
 	}
+}
+
+/**
+ * What nut.js calls the screen: the primary display, or on Linux the whole desktop.
+ */
+async function getMainScreen(): Promise<Display> {
+	return {
+		id: 'main', name: 'main', x: 0, y: 0, width: await screen.width(), height: await screen.height(), primary: true,
+	};
+}
+
+async function getDisplays(): Promise<Display[]> {
+	const displays = listDisplays();
+	return displays.length > 0 ? displays : [await getMainScreen()];
+}
+
+/**
+ * Get the display with this id, or the primary one.
+ */
+async function getDisplay(id?: string): Promise<Display> {
+	// Listing displays takes a while on macOS, and we don't need to if we want the primary one
+	if (id === undefined && process.platform !== 'linux') {
+		return getMainScreen();
+	}
+
+	const display = (await getDisplays()).find((display) => id === undefined ? display.primary : display.id === id);
+	if (!display) {
+		throw new Error(`There's no display with the id "${id}". Use list_displays to get the ids.`);
+	}
+
+	return display;
+}
+
+/**
+ * Grab one display (may be at Retina resolution).
+ */
+async function grabDisplay({x, y, width, height, primary}: Display): Promise<Jimp> {
+	if (process.platform === 'darwin') {
+		return primary ? grabScreen() : Jimp.read(screencapture(`-R${x},${y},${width},${height}`));
+	}
+
+	const image = await grabScreen();
+	const isWholeScreen = width === await screen.width() && height === await screen.height();
+	return isWholeScreen ? image : image.crop(x, y, width, height);
 }
 
 // Configure nut-js
@@ -127,48 +159,53 @@ function getImageSize({width, height}: Size, maxLongEdge: number): Size {
 }
 
 /**
- * The size of the last screenshot, which is what Claude's coordinates refer to.
+ * The last screenshot, which is what Claude's coordinates refer to.
  *
- * This can't be worked out from the logical screen size: a Retina screen is captured at twice that,
- * so the screenshot can be shrunk even when the logical size is within the limits.
+ * Its size can't be worked out from the logical size of the display: a Retina display is captured at
+ * twice that, so the screenshot can be shrunk even when the logical size is within the limits.
  */
-let lastImageSize: Size | undefined;
+let lastScreenshot: {size: Size; display: Display; displayId?: string | undefined} | undefined;
 
-async function getLastImageSize(): Promise<Size> {
-	if (!lastImageSize) {
-		// No screenshot yet, e.g. because the server restarted. Use the size one would have.
-		const image = await grabScreen();
-		lastImageSize = getImageSize({width: image.getWidth(), height: image.getHeight()}, defaultMaxLongEdge);
+async function getLastScreenshot(): Promise<{size: Size; display: Display}> {
+	if (!lastScreenshot) {
+		// No screenshot yet, e.g. because the server restarted. Use the size and display one would have.
+		const display = await getDisplay();
+		const image = await grabDisplay(display);
+		lastScreenshot = {size: getImageSize({width: image.getWidth(), height: image.getHeight()}, defaultMaxLongEdge), display};
+		return lastScreenshot;
 	}
 
-	return lastImageSize;
+	const display = await getDisplay(lastScreenshot.displayId).catch(() => undefined);
+	if (!isDeepStrictEqual(display, lastScreenshot.display)) {
+		throw new Error('The display in the last screenshot was unplugged, moved or resized, so its coordinates could now be somewhere else. Take another screenshot first.');
+	}
+
+	return lastScreenshot;
 }
 
 /**
  * Get how many logical screen pixels one screenshot pixel covers, across and down.
  */
-async function getImageToLogicalScale(): Promise<{x: number; y: number}> {
-	const {width, height} = await getLastImageSize();
-	return {
-		x: await screen.width() / width,
-		y: await screen.height() / height,
-	};
-}
+const getImageToLogicalScale = ({size, display}: {size: Size; display: Display}) => ({
+	x: display.width / size.width,
+	y: display.height / size.height,
+});
 
 /**
- * Scale a coordinate from screenshot space to logical screen space, and check it's on the screen.
+ * Turn a coordinate in the last screenshot into where that is on the desktop, and check it's on the display.
  */
 async function toLogicalCoordinate(coordinate: [number, number]): Promise<[number, number]> {
-	const scale = await getImageToLogicalScale();
+	const last = await getLastScreenshot();
+	const scale = getImageToLogicalScale(last);
 	const x = Math.round(coordinate[0] * scale.x);
 	const y = Math.round(coordinate[1] * scale.y);
 
-	const [width, height] = [await screen.width(), await screen.height()];
-	if (x < 0 || x >= width || y < 0 || y >= height) {
-		throw new Error(`Coordinates (${x}, ${y}) are outside display bounds of ${width}x${height}`);
+	const {display} = last;
+	if (x < 0 || x >= display.width || y < 0 || y >= display.height) {
+		throw new Error(`Coordinates (${x}, ${y}) are outside display bounds of ${display.width}x${display.height}`);
 	}
 
-	return [x, y];
+	return [display.x + x, display.y + y];
 }
 
 // Clients show Claude tool descriptions, but not always server instructions. So this goes on get_screenshot, which every task needs.
@@ -222,15 +259,17 @@ export function registerComputer(server: McpServer): void {
 		'get_screenshot',
 		{
 			title: 'Take Screenshot',
-			description: `Take a screenshot of the screen.\n\nBy default it's shrunk to ${defaultMaxLongEdge} pixels on its long edge, which is enough for most things. To read small text or click something small, use zoom to look closer. If there's a lot of small text, take another with a bigger max_long_edge.\n\n${generalAdvice}`,
+			description: `Take a screenshot of the screen.\n\nIf there are several displays, this shows the primary one. To use another, get its id from list_displays and pass it as display. Coordinates for other tools then refer to that display, until the next screenshot.\n\nBy default it's shrunk to ${defaultMaxLongEdge} pixels on its long edge, which is enough for most things. To read small text or click something small, use zoom to look closer. If there's a lot of small text, take another with a bigger max_long_edge.\n\n${generalAdvice}`,
 			inputSchema: z.object({
 				max_long_edge: z.number().int().min(256).max(biggestMaxLongEdge).default(defaultMaxLongEdge).describe('The most pixels the longer side of the screenshot can have. Bigger screenshots can cost more tokens.'),
+				display: z.string().optional().describe('The id of the display to show, from list_displays. Defaults to the primary display'),
 			}).strict(),
 			annotations: readOnly,
 		},
-		async ({max_long_edge: maxLongEdge}) => {
-			// Capture the entire screen (may be at Retina resolution)
-			const image = await grabScreen();
+		async ({max_long_edge: maxLongEdge, display: displayId}) => {
+			// Capture the entire display (may be at Retina resolution)
+			const display = await getDisplay(displayId);
+			const image = await grabDisplay(display);
 
 			// Then resize to fit within API limits
 			const size = getImageSize({width: image.getWidth(), height: image.getHeight()}, maxLongEdge);
@@ -238,12 +277,23 @@ export function registerComputer(server: McpServer): void {
 				image.resize(size.width, size.height);
 			}
 
-			lastImageSize = size;
+			lastScreenshot = {size, display, displayId};
 
 			// Report the image dimensions - Claude should use coordinates within this space
 			// These may differ from the actual display due to scaling for API limits
 			return imageResult(image, {image_width: size.width, image_height: size.height});
 		},
+	);
+
+	server.registerTool(
+		'list_displays',
+		{
+			title: 'List Displays',
+			description: 'List the displays, with where each one is on the desktop. Use this to find something that isn\'t on the primary display, by passing another display\'s id to get_screenshot.',
+			inputSchema: z.object({}).strict(),
+			annotations: readOnly,
+		},
+		async () => jsonResult({displays: await getDisplays()}),
 	);
 
 	server.registerTool(
@@ -258,8 +308,8 @@ export function registerComputer(server: McpServer): void {
 		},
 		async ({region}) => {
 			const [x0, y0, x1, y1] = region as [number, number, number, number];
-			const image = await grabScreen();
-			const frame = await getLastImageSize();
+			const {size: frame, display} = await getLastScreenshot();
+			const image = await grabDisplay(display);
 			if (x0 >= x1 || y0 >= y1 || x1 > frame.width || y1 > frame.height) {
 				throw new Error(`Region [${region.join(', ')}] must have x0 < x1 and y0 < y1, and be within the ${frame.width}x${frame.height} screenshot`);
 			}
@@ -279,18 +329,22 @@ export function registerComputer(server: McpServer): void {
 		'get_cursor_position',
 		{
 			title: 'Get Cursor Position',
-			description: 'Get the current (x, y) pixel coordinate of the cursor on the screen.',
+			description: 'Get the current (x, y) pixel coordinate of the cursor in the last screenshot.',
 			inputSchema: z.object({}).strict(),
 			annotations: readOnly,
 		},
 		async () => {
 			const pos = await mouse.getPosition();
-			const scale = await getImageToLogicalScale();
+			const last = await getLastScreenshot();
+			const scale = getImageToLogicalScale(last);
+			const [x, y] = [pos.x - last.display.x, pos.y - last.display.y];
+			const isOnDisplay = x >= 0 && x < last.display.width && y >= 0 && y < last.display.height;
 			// Return coordinates in API image space (scaled down from logical)
 			// so Claude can correlate with what it sees in screenshots
 			return jsonResult({
-				x: Math.round(pos.x / scale.x),
-				y: Math.round(pos.y / scale.y),
+				x: Math.round(x / scale.x),
+				y: Math.round(y / scale.y),
+				...(!isOnDisplay && {note: 'The cursor is on a different display from the last screenshot.'}),
 			});
 		},
 	);
