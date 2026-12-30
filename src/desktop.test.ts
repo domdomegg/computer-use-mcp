@@ -38,8 +38,8 @@ async function callTool(name: string, args: Record<string, unknown> = {}): Promi
 	return result.content;
 }
 
-async function screenshot(): Promise<Buffer> {
-	const image = (await callTool('get_screenshot', {max_long_edge: 1920})).find((block) => block.type === 'image');
+async function screenshot(args: Record<string, unknown> = {}): Promise<Buffer> {
+	const image = (await callTool('get_screenshot', {max_long_edge: 1920, ...args})).find((block) => block.type === 'image');
 	return Buffer.from(image!.data, 'base64');
 }
 
@@ -177,6 +177,61 @@ describe.skipIf(!process.env.CI && !process.env.RUN_E2E_TEST)('Linux desktop', {
 			const [right] = await scroll('right', 600);
 			expect(right).toBeGreaterThan(0);
 			expect((await scroll('left', 300))[0]).toBeLessThan(right);
+		});
+	});
+
+	describe('two displays', () => {
+		beforeEach(async () => {
+			// Split the screen into a wide display and a tall one, which sits a bit lower
+			await sh('xrandr --setmonitor wide 1280/339x720/191+0+0 screen && xrandr --setmonitor tall 640/169x960/254+1280+100 none');
+		});
+
+		test('list_displays finds both', async () => {
+			const [list] = await callTool('list_displays');
+			const {displays} = JSON.parse(list!.type === 'text' ? list!.text : '') as {displays: unknown[]};
+			expect(displays).toEqual([
+				{
+					id: 'wide', name: 'wide', x: 0, y: 0, width: 1280, height: 720, primary: true,
+				},
+				{
+					id: 'tall', name: 'tall', x: 1280, y: 100, width: 640, height: 960, primary: false,
+				},
+			]);
+		});
+
+		test('a screenshot shows one of them', async () => {
+			expect(await sharp(await screenshot()).metadata()).toMatchObject({width: 1280, height: 720});
+			expect(await sharp(await screenshot({display: 'tall'})).metadata()).toMatchObject({width: 640, height: 960});
+		});
+
+		test('clicks, drags and typing land on the one in the last screenshot', async () => {
+			await open('xterm -geometry 60x10+1400+300', '--class xterm');
+			await screenshot({display: 'tall'});
+			await callTool('left_click', {coordinate: [200, 270]});
+			await callTool('type', {text: 'echo hello > /tmp/typed'});
+			await callTool('key', {text: 'Return'});
+			await waitFor('test -s /tmp/typed');
+
+			const position = async () => sh('xdotool search --onlyvisible --class xterm getwindowgeometry | grep Position');
+			const before = await position();
+			await callTool('left_click_drag', {start_coordinate: [200, 206], coordinate: [200, 606]});
+			expect(await position()).not.toBe(before);
+			expect(await sh('xdotool getmouselocation')).toContain('x:1480 y:706');
+		});
+
+		test('displays can be unplugged and plugged in', async () => {
+			await sh('xrandr --delmonitor tall && xrandr --output screen --off --fb 1280x720');
+			expect(await sharp(await screenshot()).metadata()).toMatchObject({width: 1280, height: 720});
+			await sh('xrandr --fb 1920x1080 && xrandr --setmonitor tall 640/169x960/254+1280+100 none');
+			expect(await sharp(await screenshot({display: 'tall'})).metadata()).toMatchObject({width: 640, height: 960});
+		});
+
+		test('nothing is clicked if the display has gone', async () => {
+			await screenshot({display: 'tall'});
+			await sh('xrandr --delmonitor tall');
+			const before = await sh('xdotool getmouselocation');
+			expect(await client.callTool({name: 'left_click', arguments: {coordinate: [200, 270]}})).toMatchObject({isError: true});
+			expect(await sh('xdotool getmouselocation')).toBe(before);
 		});
 	});
 });

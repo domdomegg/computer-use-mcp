@@ -27,6 +27,10 @@
       "description": "Take a screenshot of the screen."
     },
     {
+      "name": "list_displays",
+      "description": "List the displays."
+    },
+    {
       "name": "zoom",
       "description": "Look closely at part of the screen."
     },

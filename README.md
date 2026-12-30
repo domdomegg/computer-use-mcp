@@ -28,6 +28,8 @@ We implement near identical actions to [Anthropic's official computer use guide]
 
 This talks to your computer using [nut.js](https://github.com/nut-tree/nut.js)
 
+If you have several displays, screenshots show the primary one unless Claude asks for another. This works on macOS and Linux (with `xrandr` installed). On Windows, Claude can only use the primary display for now.
+
 ## Contributing
 
 Pull requests are welcomed on GitHub! To get started:
